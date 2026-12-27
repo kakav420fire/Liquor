@@ -2,10 +2,10 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open } from '@tauri-apps/plugin-dialog'
-import type { Bootstrap, Config, Definition, Package, ProcessStatus, RuntimeProgress, SetupCheck, UpdateInfo, Values } from './types'
+import type { Bootstrap, Config, Definition, LogLine, Package, ProcessStatus, RuntimeProgress, SetupCheck, UpdateInfo, Values } from './types'
 import './app.css'
 
-type Page = 'Play' | 'Settings' | 'Runtimes'
+type Page = 'Play' | 'Settings' | 'Runtimes' | 'Logs'
 let page: Page = 'Play'
 let config: Config
 let definitions: Definition[] = []
@@ -22,6 +22,9 @@ let saving: Promise<unknown> = Promise.resolve()
 let running = false
 let playAfter = false
 let status = ''
+
+const MAX_LOG_LINES = 8000
+let logLines: string[] = []
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
@@ -73,6 +76,28 @@ function runtimes(): string {
       </div></div>`).join('')}`
 }
 
+function logs(): string {
+  return `<h1>Logs</h1>
+    <div class="actions"><button data-act="logs">Open logs folder</button></div>
+    <pre id="log" tabindex="0" aria-label="Log output">${esc(logLines.join(''))}</pre>`
+}
+
+const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 40
+
+// Follows new lines unless the reader has scrolled up
+function addLog(lines: LogLine[]) {
+  const added = lines.map(line => `[${line.source}] ${line.text}\n`)
+  logLines = logLines.concat(added)
+  const over = logLines.length > MAX_LOG_LINES
+  if (over) logLines = logLines.slice(-MAX_LOG_LINES)
+  const el = document.querySelector<HTMLElement>('#log')
+  if (!el) return
+  const follow = atEnd(el)
+  if (over) el.textContent = logLines.join('')
+  else el.append(added.join(''))
+  if (follow) el.scrollTop = el.scrollHeight
+}
+
 function applyFilter() {
   const q = filter.trim().toLowerCase()
   document.querySelectorAll<HTMLElement>('[data-search]').forEach(row => (row.hidden = !row.dataset.search!.includes(q)))
@@ -80,9 +105,11 @@ function applyFilter() {
 
 function render() {
   const scroll = document.querySelector('main')?.scrollTop ?? 0
+  const oldLog = document.querySelector<HTMLElement>('#log')
+  const logScroll = oldLog && !atEnd(oldLog) ? oldLog.scrollTop : null
   app.innerHTML = `<header data-tauri-drag-region>
       <strong data-tauri-drag-region>Liquor</strong>
-      <nav>${(['Play', 'Settings', 'Runtimes'] as Page[]).map(p =>
+      <nav>${(['Play', 'Settings', 'Runtimes', 'Logs'] as Page[]).map(p =>
         `<button data-page="${p}" ${p === page ? 'aria-current="page"' : ''}>${p}</button>`).join('')}</nav>
       <span class="version">v${esc(version)}${update ? ` (v${esc(update)} available)` : ''}</span>
       <button data-win="minimize" aria-label="Minimize">–</button>
@@ -90,8 +117,10 @@ function render() {
       <button data-win="close" aria-label="Close">×</button>
     </header>
     <main>${message ? `<p class="message" role="status">${esc(message)}</p>` : ''}${
-      page === 'Play' ? play() : page === 'Settings' ? settings() : runtimes()}</main>`
+      page === 'Play' ? play() : page === 'Settings' ? settings() : page === 'Logs' ? logs() : runtimes()}</main>`
   document.querySelector('main')!.scrollTop = scroll
+  const log = document.querySelector<HTMLElement>('#log')
+  if (log) log.scrollTop = logScroll ?? log.scrollHeight
   applyFilter()
 }
 
@@ -176,6 +205,7 @@ app.addEventListener('click', event => {
     playAfter = false
     invoke('stop_process').catch(fail)
   }
+  if (act === 'logs') invoke('open_logs').catch(fail)
   if (act === 'game') choose('gameDir').catch(fail)
   if (act === 'exe') choose('larpExe').catch(fail)
   if (act === 'install' || act === 'import') runtime(act, id ?? null).catch(fail)
@@ -202,6 +232,7 @@ async function start() {
     const line = document.querySelector('#progress')
     if (line) line.textContent = payload.message
   })
+  void listen<LogLine[]>('process-log', ({ payload }) => addLog(payload))
   await listen<ProcessStatus>('process-status', ({ payload }) => {
     running = payload.active
     status = payload.total ? `${payload.message} (${payload.done ?? 0} of ${payload.total})` : payload.message
