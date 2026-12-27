@@ -1,0 +1,22 @@
+:root { color-scheme: dark; --bg: #111318; --line: #262a33; --text: #e8e9ed; --dim: #9096a3; }
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
+#app { display: flex; flex-direction: column; }
+header { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); user-select: none; }
+nav { display: flex; gap: 4px; flex: 1; }
+button, input, select { font: inherit; color: inherit; background: #1b1e26; border: 1px solid var(--line); border-radius: 4px; padding: 5px 12px; }
+button { cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+header button { background: none; border-color: transparent; }
+header button[aria-current] { border-color: var(--line); background: #1b1e26; }
+.version, p { color: var(--dim); }
+p { margin: 2px 0; overflow-wrap: anywhere; }
+main { flex: 1; overflow-y: auto; padding: 16px max(24px, calc((100% - 820px) / 2)); }
+h1 { font-size: 20px; } h2 { font-size: 16px; margin-top: 32px; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.row[hidden] { display: none; }
+.row select, .row input { width: 220px; flex-shrink: 0; }
+.actions { display: flex; gap: 8px; margin: 12px 0; flex-shrink: 0; }
+#filter { width: 100%; }
+.message { color: var(--text); border: 1px solid var(--line); padding: 8px 12px; }
