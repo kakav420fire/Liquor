@@ -173,7 +173,7 @@ $launcherDir = Join-Path $repo 'launcher'
 
 # The commit being released, and a clean checkout so the build matches it.
 $commit = (& git -C $repo rev-parse HEAD).Trim()
-if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') { throw 'Could not read the checkout commit.' }
+if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^([0-9a-f]{40}|[0-9a-f]{64})$') { throw 'Could not read the checkout commit.' }
 if (-not $AllowDirty) {
     $status = & git -C $repo status --porcelain=v1 --untracked-files=all
     if ($LASTEXITCODE -ne 0) { throw 'Could not check the checkout for uncommitted changes.' }

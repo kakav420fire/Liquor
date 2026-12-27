@@ -1,5 +1,10 @@
 # Changelog — Tequila
 
+## v0.1.0 (2026-12-27) — First Liquor release
+
+- Based on Tequila v0.7.2. The entries below are Tequila's own history.
+- New minimal launcher with Play, Settings and Runtimes pages.
+
 ## v0.7.2 (2026-12-26) — Trophies, fixes for the native version, mods and Series S
 
 **Your shaders are kept** when you come from 0.7.1: only the one for fog is made again.
