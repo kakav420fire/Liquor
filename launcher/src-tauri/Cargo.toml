@@ -5,6 +5,11 @@ edition = "2024"
 
 [workspace]
 
+# On for normal builds; `tauri dev` turns it off so the UI reloads live
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -16,7 +21,7 @@ same-file = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-tauri = { version = "2", features = ["custom-protocol"] }
+tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tempfile = "3"
 zip = { version = "4", default-features = false, features = ["deflate"] }

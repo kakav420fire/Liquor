@@ -1894,6 +1894,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
+name = "liquor-launcher"
+version = "0.7.2"
+dependencies = [
+ "anyhow",
+ "larp-modman",
+ "reqwest 0.12.28",
+ "same-file",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tempfile",
+ "windows 0.61.3",
+ "zip",
+]
+
+[[package]]
 name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3715,25 +3734,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5fed54709c5b3a53d09bb1c113ea4f5ceafd1e772ddcb0030a82e1d56c087b08"
 dependencies = [
  "new_debug_unreachable",
-]
-
-[[package]]
-name = "liquor-launcher"
-version = "0.7.2"
-dependencies = [
- "anyhow",
- "larp-modman",
- "reqwest 0.12.28",
- "same-file",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tempfile",
- "windows 0.61.3",
- "zip",
 ]
 
 [[package]]
