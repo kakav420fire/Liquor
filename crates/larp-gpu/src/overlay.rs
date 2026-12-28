@@ -2446,8 +2446,8 @@ mod theme_tests {
     }
 
     #[test]
-    fn launcher_sunset_string_selects_the_vice_glass() {
-        // Exactly what the launcher sets in LARP_OVERLAY_THEME for its default theme.
+    fn the_sunset_preset_with_its_own_colours_keeps_the_vice_surfaces() {
+        // What Tequila's launcher set in LARP_OVERLAY_THEME.
         let spec = "sunset;bg=#07142b;bg-elevated=#0b1d3d;surface=#112954;surface-hover=#17376e;\
                     border=#1e3e78;border-strong=#3968b8;fg=#f3f7ff;fg-muted=#a9c2e8;fg-subtle=#6d8cc0;\
                     accent=#ff74be;accent-fg=#07142b;ok=#5eead4;warn=#fbbf24;danger=#fb7185";
@@ -2463,8 +2463,8 @@ mod theme_tests {
         assert_eq!(OverlayPalette::parse("paper"), OverlayPalette::PAPER);
         assert_eq!(OverlayPalette::parse("ink"), OverlayPalette::INK);
         assert_eq!(OverlayPalette::parse("sunset"), OverlayPalette::SUNSET);
-        assert_eq!(OverlayPalette::parse("liquor"), OverlayPalette::SUNSET);
-        assert_eq!(OverlayPalette::parse("unknown"), OverlayPalette::SUNSET);
+        assert_eq!(OverlayPalette::parse("liquor"), OverlayPalette::LIQUOR);
+        assert_eq!(OverlayPalette::parse("unknown"), OverlayPalette::LIQUOR);
 
         let custom = OverlayPalette::parse("obsidian;accent=#ff5500;bg=#101010;ok=#00ff88");
         assert_eq!(custom.bg, [0x10, 0x10, 0x10]);

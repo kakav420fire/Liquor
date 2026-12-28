@@ -1,6 +1,6 @@
 // Adapted from VODKA v0.8.0 / larp-more-better v0.7.0, GPL-3.0-or-later
-//! Brand-new Liquor F10 In-Game Menu: Top-Bar Navigation + Glassmorphism Bento
-//! Card Layout.
+//! Liquor's F10 in-game menu: tabs on top, the page's settings as a plain
+//! list, and beside it the selected setting, the advisor and the live figures.
 //!
 //! Renders either:
 //! - Live settings menus constructed by `larp_hle::settings::menu` (parsed from
@@ -9,53 +9,36 @@
 //!   toggle switches, segmented pickers, sliders, mouse hover & hit-testing,
 //!   keyboard/controller navigation, and zero work when closed).
 //!
-//! Visual language matches Liquor's launcher (`launcher/src/liquor-ui.css` and
-//! `launcher/src/shell.css`): deep midnight navy translucent glass, ice-blue
-//! specular glass borders, signature 2px Chrome-Pink-Cobalt-Amber horizon beam,
-//! Vice Sunset pink & Liquor amber accents, and full adaptation across all
-//! `LARP_OVERLAY_THEME` presets.
+//! It looks like the launcher (`launcher/src/app.css`): flat panels, thin
+//! lines, Segoe UI, and the logo's yellow-green for what is on or selected.
+//! Every `LARP_OVERLAY_THEME` preset recolours it.
 
 use std::sync::atomic::Ordering;
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 
 use super::liquor_perf::draw_text;
 use super::canvas::{Canvas, FontStyle, Rect, TextAlign};
 use super::theme::{GlassTheme, blend, glass_theme, metrics, rgba};
 use super::{Band, Panel, Place, Row, Span, Tone};
 
-/// Embedded high-DPI chrome Liquor script logo (`320×156` premultiplied RGBA,
-/// zlib-compressed from `launcher/src/assets/liquor-logo.png`).
-const LIQUOR_LOGO_W: u32 = 320;
-const LIQUOR_LOGO_H: u32 = 156;
-static LIQUOR_LOGO_ZLIB: &[u8] = include_bytes!("liquor_logo.rgba.zlib");
-
-fn liquor_logo_pixels() -> &'static [[u8; 4]] {
-    static PIXELS: OnceLock<Vec<[u8; 4]>> = OnceLock::new();
-    PIXELS.get_or_init(|| {
-        let count = (LIQUOR_LOGO_W as usize) * (LIQUOR_LOGO_H as usize);
-        let mut raw = vec![0u8; count * 4];
-        let (out, rc) = zlib_rs::decompress_slice(
-            &mut raw,
-            LIQUOR_LOGO_ZLIB,
-            zlib_rs::InflateConfig::default(),
-        );
-        if rc != zlib_rs::ReturnCode::Ok || out.len() != count * 4 {
-            return vec![[0, 0, 0, 0]; count];
-        }
-        raw.chunks_exact(4)
-            .map(|c| [c[0], c[1], c[2], c[3]])
-            .collect()
-    })
-}
-
 /// Logical design size of the floating Liquor F10 menu shell (before outer
 /// drop-shadow padding and resolution scaling).
-pub(crate) const SHELL_W: f32 = 1260.0;
-pub(crate) const SHELL_H: f32 = 760.0;
+pub(crate) const SHELL_W: f32 = 1140.0;
+pub(crate) const SHELL_H: f32 = 680.0;
 const SHADOW_PAD: f32 = 24.0;
 const VISIBLE_ROWS: usize = 14;
-/// The menu keeps a little more of the glass than F9: it holds more text.
-const MENU_OPACITY: f32 = 0.90;
+/// The menu is less see-through than F9: it holds more text.
+const MENU_OPACITY: f32 = 0.96;
+/// Space at the panel's left and right edge (logical px).
+const PAD: f32 = 20.0;
+/// Space at the side column's edges.
+const SIDE_PAD: f32 = 20.0;
+/// Space at a row's edges.
+const ROW_PAD: f32 = 12.0;
+const LOGO_H: f32 = 26.0;
+const TAB_FONT: f32 = 14.0;
+/// The line over the list with the page's subject and the counter.
+const LIST_HEAD_H: f32 = 38.0;
 
 /// Live GPU/system telemetry displayed in the Liquor F10 top bar and ribbon.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -588,7 +571,6 @@ pub(crate) struct MenuLayout {
     pub(crate) origin_y: f32,
     pub(crate) shell: Rect,
     pub(crate) header: Rect,
-    pub(crate) ribbon: Rect,
     pub(crate) left_card: Rect,
     pub(crate) right_inspector: Rect,
     pub(crate) right_advisor: Rect,
@@ -609,7 +591,7 @@ impl MenuLayout {
         if out_w < 640 || out_h < 360 {
             return None;
         }
-        // Target clean studio proportions at 1080p (1260x760), scaling smoothly
+        // Full size at 1080p, scaling smoothly
         // up to 4K and gracefully down to 720p with zero clipping on ultrawide.
         let natural = (out_h as f32 / 1080.0).min(out_w as f32 / 1600.0);
         let max_fit_w = (out_w as f32 * 0.94) / (SHELL_W + 2.0 * SHADOW_PAD);
@@ -632,84 +614,52 @@ impl MenuLayout {
 
         let s = |v: f32| v * scale;
         let shell = Rect::new(pad, pad, sw, sh);
-        let header_h = s(68.0);
+        let header_h = s(56.0);
         let header = Rect::new(shell.x, shell.y, shell.w, header_h);
-        let footer_h = s(46.0);
+        let footer_h = s(40.0);
         let footer = Rect::new(shell.x, shell.bottom() - footer_h, shell.w, footer_h);
 
-        let mx = s(22.0);
-        let ribbon_y = header.bottom() + s(10.0);
-        let ribbon_h = s(36.0);
-        let ribbon = Rect::new(shell.x + mx, ribbon_y, shell.w - 2.0 * mx, ribbon_h);
-
-        let body_y = ribbon.bottom() + s(12.0);
-        let body_bottom = footer.y - s(12.0);
-        let body_h = (body_bottom - body_y).max(s(200.0));
-        let col_gap = s(16.0);
-        let body_w = shell.w - 2.0 * mx;
-        let left_w = (body_w * 0.655).round();
-        let right_w = body_w - left_w - col_gap;
-        let left_card = Rect::new(shell.x + mx, body_y, left_w, body_h);
-
-        let right_x = left_card.right() + col_gap;
-        let card_gap = s(12.0);
-        let inspector_h = (body_h * 0.465).round();
-        let advisor_h = (body_h * 0.255).round();
-        let status_h = (body_h - inspector_h - advisor_h - 2.0 * card_gap).max(s(80.0));
+        // The list on the left, the side column's three parts on the right.
+        let body_y = header.bottom();
+        let body_h = footer.y - body_y;
+        let left_w = (shell.w * 0.665).round();
+        let right_w = shell.w - left_w;
+        let left_card = Rect::new(shell.x, body_y, left_w, body_h);
+        let right_x = left_card.right();
+        let inspector_h = (body_h * 0.425).round();
+        let advisor_h = (body_h * 0.185).round();
         let right_inspector = Rect::new(right_x, body_y, right_w, inspector_h);
-        let right_advisor = Rect::new(
-            right_x,
-            right_inspector.bottom() + card_gap,
-            right_w,
-            advisor_h,
-        );
-        let right_status = Rect::new(
-            right_x,
-            right_advisor.bottom() + card_gap,
-            right_w,
-            status_h,
-        );
+        let right_advisor = Rect::new(right_x, right_inspector.bottom(), right_w, advisor_h);
+        let right_status =
+            Rect::new(right_x, right_advisor.bottom(), right_w, body_h - inspector_h - advisor_h);
 
-        // Centered tab pill bar inside header.
-        let tab_font = s(13.5);
-        let tab_pad_x = s(17.0);
+        // Tabs right after the logo, as in the launcher's header.
         let tab_gap = s(4.0);
-        let rail_pad = s(4.0);
         let tab_h = s(32.0);
         let tab_widths: smallvec::SmallVec<[f32; 16]> = model
             .tabs
             .iter()
-            .map(|name| {
-                let (tw, _) = Canvas::measure_text(FontStyle::UiBold, tab_font, name);
-                (tw + 2.0 * tab_pad_x).max(s(76.0))
-            })
+            .map(|name| Canvas::measure_text(FontStyle::Ui, s(TAB_FONT), name).0 + s(28.0))
             .collect();
         let total_tabs_w: f32 = tab_widths.iter().sum::<f32>()
             + tab_gap * tab_widths.len().saturating_sub(1) as f32;
-        let rail_w = total_tabs_w + 2.0 * rail_pad;
-        let rail_h = tab_h + 2.0 * rail_pad;
-        // Center tabs slightly right of the left brand cluster, never overlapping left/right.
-        let brand_clear = shell.x + s(238.0);
-        let right_clear = shell.right() - s(230.0);
-        let ideal_rail_x = shell.x + (shell.w - rail_w) * 0.5;
-        let rail_x = ideal_rail_x.clamp(brand_clear, (right_clear - rail_w).max(brand_clear));
-        let rail_y = header.center_y() - rail_h * 0.5 + s(1.0);
-        let tab_rail = Rect::new(rail_x, rail_y, rail_w, rail_h);
+        let rail_x = shell.x + s(PAD) + super::liquor_perf::logo_width(s(LOGO_H)) + s(24.0);
+        let rail_y = header.center_y() - tab_h * 0.5;
+        let tab_rail = Rect::new(rail_x, rail_y, total_tabs_w, tab_h);
         let mut tab_rects = smallvec::SmallVec::new();
-        let mut tx = rail_x + rail_pad;
+        let mut tx = rail_x;
         for w in tab_widths {
-            tab_rects.push(Rect::new(tx, rail_y + rail_pad, w, tab_h));
+            tab_rects.push(Rect::new(tx, rail_y, w, tab_h));
             tx += w + tab_gap;
         }
 
-        // Setting rows inside the left Bento card.
-        let card_head_h = s(44.0);
-        let rows_top = left_card.y + card_head_h + s(6.0);
+        // Setting rows.
+        let rows_top = left_card.y + s(LIST_HEAD_H);
         let rows_bottom = left_card.bottom() - s(8.0);
         let slot_h = (rows_bottom - rows_top) / VISIBLE_ROWS as f32;
-        let row_h = (slot_h - s(2.5)).max(s(18.0));
-        let row_x = left_card.x + s(10.0);
-        let row_w = left_card.w - s(27.0);
+        let row_h = (slot_h - s(2.0)).max(s(18.0));
+        let row_x = left_card.x + s(PAD - ROW_PAD);
+        let row_w = left_card.w - 2.0 * s(PAD - ROW_PAD) - s(4.0);
 
         let mut row_rects = smallvec::SmallVec::new();
         let mut toggle_rects = smallvec::SmallVec::new();
@@ -720,14 +670,12 @@ impl MenuLayout {
             let r = Rect::new(row_x, ry, row_w, row_h);
             row_rects.push(r);
 
-            // Control zone sits between 44% and 85.5% of row width; timing sits on the right.
-            let ctrl_x0 = r.x + r.w * 0.44;
-            let ctrl_x1 = r.x + r.w * 0.855;
+            let (ctrl_x0, ctrl_x1) = control_zone(r, scale);
 
             match &row.control {
                 RowControl::Toggle { .. } => {
-                    let sw_w = s(44.0);
-                    let sw_h = s(22.0).min(r.h - s(6.0));
+                    let sw_w = s(38.0);
+                    let sw_h = s(20.0).min(r.h - s(6.0));
                     let sw_rect = Rect::new(ctrl_x1 - sw_w, r.center_y() - sw_h * 0.5, sw_w, sw_h);
                     toggle_rects.push(Some(sw_rect));
                 }
@@ -741,11 +689,11 @@ impl MenuLayout {
                     let val_w = s(84.0);
                     let reset_w = s(56.0);
                     let reset_h = s(22.0).min(r.h - s(6.0));
-                    let gap = s(10.0);
+                    let gap = s(14.0);
                     let track_x = ctrl_x0 + val_w + gap;
                     let reset_x = ctrl_x1 - reset_w;
                     let track_w = (reset_x - gap - track_x).max(s(50.0));
-                    let track_h = s(6.0).max(4.0);
+                    let track_h = s(4.0).max(3.0);
                     let track_rect = Rect::new(
                         track_x,
                         r.center_y() - track_h * 0.5,
@@ -782,7 +730,6 @@ impl MenuLayout {
             origin_y,
             shell,
             header,
-            ribbon,
             left_card,
             right_inspector,
             right_advisor,
@@ -883,11 +830,10 @@ impl MenuLayout {
 }
 
 // ============================================================================
-// Painted Glassmorphism Bento Renderer
+// Painter
 // ============================================================================
 
-/// Cached static shell backdrop (drop shadow, corner radial glows, header/footer
-/// surfaces, specular glass border, and dividers) keyed by canvas geometry & theme.
+/// Cached static backdrop (shadow, panel and the lines between its parts) keyed by canvas geometry & theme.
 /// Avoids recomputing millions of per-pixel SDF / radial-glow math on every hover,
 /// navigation, or telemetry tick at 4K.
 #[derive(Clone)]
@@ -919,11 +865,17 @@ fn backdrop_canvas(layout: &MenuLayout, theme: &GlassTheme) -> Canvas {
     let mut canvas = Canvas::new(layout.canvas_w, layout.canvas_h);
     let s = layout.scale;
 
-    // Same quiet shell as F9: translucent midnight glass, the horizon beam
-    // on top and a hairline rim; hairlines mark the header and footer.
+    // The same panel as F9's, with thin lines between its parts.
     super::liquor_perf::paint_shell(&mut canvas, layout.shell, s, theme, MENU_OPACITY);
-    canvas.fill_hline(layout.shell.x + 1.0, layout.header.bottom().round(), layout.shell.w - 2.0, 1.0, theme.divider);
-    canvas.fill_hline(layout.shell.x + 1.0, layout.footer.y.round(), layout.shell.w - 2.0, 1.0, theme.divider);
+    let line = rgba(theme.palette.border, 255);
+    let (x, w) = (layout.shell.x + 1.0, layout.shell.w - 2.0);
+    canvas.fill_hline(x, layout.header.bottom().round(), w, 1.0, line);
+    canvas.fill_hline(x, layout.footer.y.round(), w, 1.0, line);
+    let side = layout.right_inspector;
+    canvas.fill_rounded_rect(Rect::new(side.x.round(), side.y, 1.0, layout.footer.y - side.y), 0.0, line);
+    for part in [layout.right_advisor, layout.right_status] {
+        canvas.fill_hline(part.x + SIDE_PAD * s, part.y.round(), part.w - 2.0 * SIDE_PAD * s, 1.0, line);
+    }
 
     let mut guard = BACKDROP_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     *guard = Some(BackdropCache {
@@ -986,633 +938,230 @@ fn render_live_menu(
 
 fn paint_menu(model: &MenuModel, layout: &MenuLayout, theme: &GlassTheme) -> Canvas {
     let mut canvas = backdrop_canvas(layout, theme);
-    let p = &theme.palette;
-
-    // 4. Header content: Brand emblem + wordmark, centered glass pill tabs, live FPS pill.
     paint_header(&mut canvas, model, layout, theme);
-
-    // 5. Compact Live Telemetry Ribbon.
-    paint_telemetry_ribbon(&mut canvas, model, layout, theme);
-
-    // 6. Left Bento Card: Settings Rows.
-    paint_settings_card(&mut canvas, model, layout, theme);
-
-    // 7. Right Bento Column: Selected Inspector + Performance Advisor + Engine/Status.
-    paint_inspector_card(&mut canvas, model, layout, theme);
-    paint_advisor_card(&mut canvas, model, layout, theme);
-    paint_status_card(&mut canvas, model, layout, theme);
-
-    // 8. Bottom Control Hints Bar.
-    paint_footer(&mut canvas, model, layout, theme, p.name);
-
+    paint_settings_list(&mut canvas, model, layout, theme);
+    paint_inspector(&mut canvas, model, layout, theme);
+    paint_advisor(&mut canvas, model, layout, theme);
+    paint_status(&mut canvas, model, layout, theme);
+    paint_footer(&mut canvas, model, layout, theme);
     canvas
 }
 
 fn paint_header(canvas: &mut Canvas, model: &MenuModel, layout: &MenuLayout, theme: &GlassTheme) {
     let s = layout.scale;
     let p = &theme.palette;
-    let cy = layout.header.center_y() + 1.0 * s;
+    let cy = layout.header.center_y();
+    super::liquor_perf::draw_logo(canvas, layout.shell.x + PAD * s, cy, LOGO_H * s);
 
-    // Chrome Liquor script logo.
-    let logo_h = 40.0 * s;
-    let logo_w = logo_h * (LIQUOR_LOGO_W as f32 / LIQUOR_LOGO_H as f32);
-    let logo_rect = Rect::new(layout.shell.x + 22.0 * s, cy - logo_h * 0.5, logo_w, logo_h);
-    canvas.draw_premul_rgba_bilinear(logo_rect, LIQUOR_LOGO_W, LIQUOR_LOGO_H, liquor_logo_pixels());
-
-    // Text tabs: the active one in white over a slim horizon-gradient line.
-    let tab_font = 13.5 * s;
+    // Tabs as the launcher's: plain words, the open page in a thin box.
+    let radius = metrics::RADIUS_CONTROL * s;
     for (i, (name, &rect)) in model.tabs.iter().zip(&layout.tab_rects).enumerate() {
         let active = i == model.active_tab;
-        let hovered = model.hovered_tab == Some(i) && !active;
-        let style = FontStyle::UiBold;
-        let fg = if active || hovered { p.fg } else { p.fg_muted };
-        let (tw, th) = Canvas::measure_text(style, tab_font, name);
-        canvas.draw_text(
-            rect.x + rect.w * 0.5,
-            rect.center_y() - th * 0.5 - 1.0 * s,
-            style,
-            tab_font,
-            rgba(fg, 255),
-            TextAlign::Center,
-            name,
-        );
         if active {
-            let line_h = (2.0 * s).max(2.0);
-            let line = Rect::new(rect.x + (rect.w - tw) * 0.5, rect.bottom() - line_h, tw, line_h);
-            canvas.fill_rounded_rect_stops_h(line, line_h * 0.5, &theme.horizon_stops);
+            canvas.fill_rounded_rect(rect, radius, rgba(p.surface, 255));
+            canvas.stroke_rounded_rect(rect, radius, 1.0, rgba(p.border_strong, 255));
         }
+        let fg = if active || model.hovered_tab == Some(i) { p.fg } else { p.fg_muted };
+        text_at(canvas, rect.x + rect.w * 0.5, cy, FontStyle::Ui, TAB_FONT * s, fg, TextAlign::Center, name);
     }
 
-    // Live FPS and frame time on the right, as plain text.
-    let right = layout.shell.right() - 24.0 * s;
-    match (model.telemetry.fps, model.telemetry.frame_ms) {
-        (Some(fps), Some(ms)) => {
-            let ms_txt = draw_text!("{ms:.1} ms");
-            let ms_font = 12.5 * s;
-            let (mw, mh) = Canvas::measure_text(FontStyle::Numeric, ms_font, &ms_txt);
-            canvas.draw_text(right, cy - mh * 0.5, FontStyle::Numeric, ms_font, rgba(p.fg_muted, 245), TextAlign::Right, &ms_txt);
-            let unit_font = 10.5 * s;
-            let (uw, uh) = Canvas::measure_text(FontStyle::UiBold, unit_font, "FPS");
-            let unit_x = right - mw - 14.0 * s - uw;
-            let unit_rgb = if theme.is_light { p.accent } else { theme.accent_primary };
-            let fps_txt = draw_text!("{fps:.0}");
-            let fps_font = 20.0 * s;
-            let (_, fh) = Canvas::measure_text(FontStyle::Numeric, fps_font, &fps_txt);
-            let fps_y = cy - fh * 0.5;
-            canvas.draw_text(unit_x, fps_y + fh - uh - 3.0 * s, FontStyle::UiBold, unit_font, rgba(unit_rgb, 255), TextAlign::Left, "FPS");
-            canvas.draw_text(unit_x - 5.0 * s, fps_y, FontStyle::Numeric, fps_font, rgba(p.fg, 255), TextAlign::Right, &fps_txt);
-        }
-        _ => {
-            let (_, th) = Canvas::measure_text(FontStyle::UiSemi, 12.0 * s, "Settings");
-            canvas.draw_text(right, cy - th * 0.5, FontStyle::UiSemi, 12.0 * s, rgba(p.fg_muted, 240), TextAlign::Right, "Settings");
-        }
+    // Live FPS and frame time on the right.
+    if let (Some(fps), Some(ms)) = (model.telemetry.fps, model.telemetry.frame_ms) {
+        let right = layout.shell.right() - PAD * s;
+        let font = 13.0 * s;
+        let ms_txt = draw_text!("{ms:.1} ms");
+        text_at(canvas, right, cy, FontStyle::Numeric, font, p.fg_muted, TextAlign::Right, &ms_txt);
+        let (mw, _) = Canvas::measure_text(FontStyle::Numeric, font, &ms_txt);
+        let fps_txt = draw_text!("{fps:.0} FPS");
+        text_at(canvas, right - mw - 14.0 * s, cy, FontStyle::Numeric, font, p.fg, TextAlign::Right, &fps_txt);
     }
 }
 
-fn paint_telemetry_ribbon(
-    canvas: &mut Canvas,
-    model: &MenuModel,
-    layout: &MenuLayout,
-    theme: &GlassTheme,
-) {
-    let s = layout.scale;
-    let p = &theme.palette;
-    let rib = layout.ribbon;
-    let pill_h = 28.0 * s;
-    let py = rib.center_y() - pill_h * 0.5;
-    let mut x = rib.x;
-    let gap = 8.0 * s;
-    let font_lbl = 11.5 * s;
-    let font_val = 12.5 * s;
-
-    // 1. VRAM Pill with inline progress bar.
-    if let (Some(used), Some(budget)) = (model.telemetry.vram_used_gb, model.telemetry.vram_budget_gb) {
-        let ratio = if budget > 0.0 { (used / budget).clamp(0.0, 1.0) } else { 0.0 };
-        let val_txt = draw_text!("{used:.1} / {budget:.1} GB");
-        let (lw, lh) = Canvas::measure_text(FontStyle::UiSemi, font_lbl, "VRAM");
-        let (vw, vh) = Canvas::measure_text(FontStyle::Numeric, font_val, &val_txt);
-        let bar_w = 56.0 * s;
-        let pill_w = 12.0 * s + lw + 7.0 * s + vw + 10.0 * s + bar_w + 12.0 * s;
-        let rect = Rect::new(x - 12.0 * s, py, pill_w, pill_h);
-
-        let mut cx = rect.x + 12.0 * s;
-        canvas.draw_text(
-            cx,
-            rect.center_y() - lh * 0.5,
-            FontStyle::UiSemi,
-            font_lbl,
-            rgba(p.fg_muted, 255),
-            TextAlign::Left,
-            "VRAM",
-        );
-        cx += lw + 7.0 * s;
-        let val_rgb = p.fg;
-        canvas.draw_text(
-            cx,
-            rect.center_y() - vh * 0.5,
-            FontStyle::Numeric,
-            font_val,
-            rgba(val_rgb, 255),
-            TextAlign::Left,
-            &val_txt,
-        );
-        cx += vw + 10.0 * s;
-        // Single-colour VRAM meter (no value thresholds).
-        let meter_h = metrics::METER_H * s;
-        canvas.draw_progress_bar(
-            Rect::new(cx, rect.center_y() - meter_h * 0.5, bar_w, meter_h),
-            ratio,
-            theme.metric,
-            theme.metric,
-            theme.meter_track,
-        );
-        x += pill_w + gap;
-    }
-
-    // 2. Output / Resolution pill.
-    if let Some(out) = &model.telemetry.output_label {
-        x += draw_status_chip(
-            canvas,
-            x,
-            py,
-            pill_h,
-            s,
-            theme.accent_cool,
-            out,
-            theme,
-            false,
-        ) + gap;
-    }
-
-    // 3. Upscaler pill.
-    if let Some(up) = &model.telemetry.upscaler_badge {
-        x += draw_status_chip(
-            canvas,
-            x,
-            py,
-            pill_h,
-            s,
-            theme.accent_primary,
-            up,
-            theme,
-            false,
-        ) + gap;
-    }
-
-    // 4. RT / RR / NR badge pill.
-    if let Some(rt) = &model.telemetry.rt_badge {
-        x += draw_status_chip(canvas, x, py, pill_h, s, p.ok, rt, theme, true) + gap;
-    }
-
-    // 5. Frame Gen badge pill.
-    if let Some(fg) = &model.telemetry.fg_badge {
-        x += draw_status_chip(canvas, x, py, pill_h, s, theme.accent_primary, fg, theme, true)
-            + gap;
-    }
-
-    // 6. HDR10 badge pill.
-    if let Some(hdr) = &model.telemetry.hdr_badge {
-        x += draw_status_chip(canvas, x, py, pill_h, s, theme.accent_warm, hdr, theme, true)
-            + gap;
-    }
-
-    // Right-aligned GPU Busy chip (if room remains cleanly).
-    if let Some(busy) = model.telemetry.gpu_busy {
-        let txt = draw_text!("GPU {busy:.0}%");
-        let dot = theme.metric;
-        let (tw, _) = Canvas::measure_text(FontStyle::Numeric, 12.0 * s, &txt);
-        let chip_w = tw + 34.0 * s;
-        let rx = rib.right() - chip_w;
-        if rx > x + 8.0 * s {
-            draw_status_chip(canvas, rx, py, pill_h, s, dot, &txt, theme, false);
-        }
-    }
-}
-
+/// One line of text centred vertically on `cy`.
 #[allow(clippy::too_many_arguments)]
-fn draw_status_chip(
+fn text_at(
     canvas: &mut Canvas,
     x: f32,
-    y: f32,
-    h: f32,
-    s: f32,
-    dot_rgb: [u8; 3],
-    label: &str,
-    theme: &GlassTheme,
-    tinted: bool,
-) -> f32 {
-    let font = 12.0 * s;
-    let (tw, th) = Canvas::measure_text(FontStyle::Numeric, font, label);
-    let w = 12.0 * s + 6.0 * s + 7.0 * s + tw + 12.0 * s;
-    let rect = Rect::new(x, y, w, h);
-    let _ = tinted;
-    let dot_x = rect.x + 12.0 * s;
-    canvas.fill_circle(dot_x, rect.center_y(), 3.0 * s, rgba(dot_rgb, 255));
-    let fg = theme.palette.fg;
-    canvas.draw_text(
-        dot_x + 9.0 * s,
-        rect.center_y() - th * 0.5,
-        FontStyle::Numeric,
-        font,
-        rgba(fg, 255),
-        TextAlign::Left,
-        label,
-    );
-    w
-}
-
-fn draw_glass_card(canvas: &mut Canvas, rect: Rect, radius: f32, theme: &GlassTheme) {
-    use super::liquor_perf::faded;
-    canvas.fill_rounded_rect(rect, radius, faded(theme.card_bottom, 0.45));
-}
-
-fn paint_settings_card(
-    canvas: &mut Canvas,
-    model: &MenuModel,
-    layout: &MenuLayout,
-    theme: &GlassTheme,
+    cy: f32,
+    style: FontStyle,
+    size: f32,
+    rgb: [u8; 3],
+    align: TextAlign,
+    text: &str,
 ) {
+    let (_, h) = Canvas::measure_text(style, size, text);
+    canvas.draw_text(x, cy - h * 0.5, style, size, rgba(rgb, 255), align, text);
+}
+
+/// [`text_at`] from the left, cut short with an ellipsis at `max_w`.
+#[allow(clippy::too_many_arguments)]
+fn text_within(
+    canvas: &mut Canvas,
+    x: f32,
+    cy: f32,
+    max_w: f32,
+    style: FontStyle,
+    size: f32,
+    rgb: [u8; 3],
+    text: &str,
+) {
+    let (_, h) = Canvas::measure_text(style, size, text);
+    canvas.draw_text_ellipsis(x, cy - h * 0.5, max_w, style, size, rgba(rgb, 255), text);
+}
+
+/// Text that ends at `right`, or fills `left..right` with an ellipsis when it
+/// is longer than that.
+#[allow(clippy::too_many_arguments)]
+fn text_ending(
+    canvas: &mut Canvas,
+    left: f32,
+    right: f32,
+    cy: f32,
+    style: FontStyle,
+    size: f32,
+    rgb: [u8; 3],
+    text: &str,
+) {
+    if Canvas::measure_text(style, size, text).0 <= right - left {
+        text_at(canvas, right, cy, style, size, rgb, TextAlign::Right, text);
+    } else {
+        text_within(canvas, left, cy, (right - left).max(8.0), style, size, rgb, text);
+    }
+}
+
+/// The few apply times worth a word beside the setting's name. That a choice
+/// applies at once is the rule, and the side column says it for the selected one.
+fn row_tag<'a>(row: &'a MenuRowView, theme: &GlassTheme) -> Option<(&'a str, [u8; 3])> {
+    if row.when_text.trim().is_empty() {
+        return None;
+    }
+    let (short, rgb) = compact_when(&row.when_text, row.when_tone, theme);
+    match short {
+        "live" | "reset" | "rebind" | "listen" => None,
+        // Fixed by a launch option, so it cannot be changed here.
+        "env" => Some(("locked", rgb)),
+        _ => Some((short, rgb)),
+    }
+}
+
+fn paint_settings_list(canvas: &mut Canvas, model: &MenuModel, layout: &MenuLayout, theme: &GlassTheme) {
     let s = layout.scale;
     let p = &theme.palette;
     let card = layout.left_card;
-    let card_r = metrics::RADIUS_CARD * s;
-    draw_glass_card(canvas, card, card_r, theme);
+    let radius = metrics::RADIUS_CONTROL * s;
 
-    // Card header bar.
-    let head_h = 44.0 * s;
-    let active_name = model
-        .tabs
-        .get(model.active_tab)
-        .map_or("SETTINGS", String::as_str);
-    let title_upper = active_name.to_ascii_uppercase();
-    let head_font = 11.5 * s;
-    let sub_font = 12.0 * s;
-    let (_, hh) = Canvas::measure_text(FontStyle::UiBold, head_font, &title_upper);
-    let title_x = card.x + 18.0 * s;
-    let title_w = canvas.draw_text(
-        title_x,
-        card.y + head_h * 0.5 - hh * 0.5,
-        FontStyle::UiBold,
-        head_font,
-        rgba(theme.accent_primary, 255),
-        TextAlign::Left,
-        &title_upper,
-    );
-
-    // Item counter pill on right of card header.
+    // What the page is about, and where in it the cursor stands.
+    let head_cy = card.y + LIST_HEAD_H * s * 0.5 + 2.0 * s;
     let count_txt = draw_text!("{} / {}", model.cursor_one_based, model.total_items.max(1));
-    let (cw, ch) = Canvas::measure_text(FontStyle::Numeric, 11.5 * s, &count_txt);
-    let count_pill_w = cw + 18.0 * s;
-    let count_pill_h = 22.0 * s;
-    let count_rect = Rect::new(
-        card.right() - 16.0 * s - count_pill_w,
-        card.y + (head_h - count_pill_h) * 0.5,
-        count_pill_w,
-        count_pill_h,
-    );
-    canvas.draw_text(
-        count_rect.right(),
-        count_rect.center_y() - ch * 0.5,
-        FontStyle::Numeric,
-        11.5 * s,
-        rgba(p.fg_subtle, 255),
-        TextAlign::Right,
-        &count_txt,
-    );
+    let count_right = card.right() - PAD * s;
+    text_at(canvas, count_right, head_cy, FontStyle::Numeric, 12.0 * s, p.fg_subtle, TextAlign::Right, &count_txt);
+    let (cw, _) = Canvas::measure_text(FontStyle::Numeric, 12.0 * s, &count_txt);
+    let sub_x = card.x + PAD * s;
+    let sub_w = count_right - cw - 14.0 * s - sub_x;
+    text_within(canvas, sub_x, head_cy, sub_w, FontStyle::Ui, 12.5 * s, p.fg_muted, &model.page_subtitle);
 
-    // Subtle page subtitle between title and counter.
-    if !model.page_subtitle.is_empty() {
-        let sub_x = title_x + title_w + 14.0 * s;
-        let sub_max_w = (count_rect.x - 14.0 * s - sub_x).max(0.0);
-        if sub_max_w > 40.0 * s {
-            let (_, sh) = Canvas::measure_text(FontStyle::Ui, sub_font, &model.page_subtitle);
-            canvas.fill_circle(
-                sub_x - 7.0 * s,
-                card.y + head_h * 0.5,
-                1.5 * s,
-                rgba(p.fg_subtle, 180),
-            );
-            canvas.draw_text_ellipsis(
-                sub_x,
-                card.y + head_h * 0.5 - sh * 0.5,
-                sub_max_w,
-                FontStyle::Ui,
-                sub_font,
-                rgba(p.fg_muted, 225),
-                &model.page_subtitle,
-            );
-        }
-    }
-
-    canvas.fill_hline(
-        card.x + 12.0 * s,
-        card.y + head_h,
-        card.w - 24.0 * s,
-        1.0,
-        theme.divider,
-    );
-
-    // Setting rows.
     let label_font = 14.0 * s;
     let val_font = 13.0 * s;
-    let when_font = 11.0 * s;
     let mut slider_iter = layout.sliders.iter();
 
     for (i, (row, &rect)) in model.rows.iter().zip(&layout.row_rects).enumerate() {
-        let row_r = metrics::RADIUS_TILE * s;
         if row.selected {
-            canvas.fill_rounded_rect(rect, row_r, rgba(theme.accent_primary, if theme.is_light { 18 } else { 24 }));
-            // Left vertical Sunset pink->amber active bar.
-            let bar_w = 3.5 * s;
-            let bar_h = rect.h - 10.0 * s;
-            canvas.fill_rounded_rect_grad_v(
-                Rect::new(rect.x + 2.0 * s, rect.center_y() - bar_h * 0.5, bar_w, bar_h),
-                bar_w * 0.5,
-                rgba(theme.accent_primary, 255),
-                rgba(theme.accent_warm, 255),
-            );
+            canvas.fill_rounded_rect(rect, radius, rgba(p.surface, 255));
+            let bar = Rect::new(rect.x, rect.y + 7.0 * s, 2.5 * s, rect.h - 14.0 * s);
+            canvas.fill_rounded_rect(bar, bar.w * 0.5, rgba(theme.accent_primary, 255));
         } else if row.hovered {
-            canvas.fill_rounded_rect(rect, row_r, theme.row_hover);
+            canvas.fill_rounded_rect(rect, radius, rgba(p.surface, 140));
+        }
+        // A thin line under each row, as in the launcher's settings.
+        if i + 1 < layout.row_rects.len() {
+            canvas.fill_hline(rect.x + ROW_PAD * s, rect.bottom().round(), rect.w - 2.0 * ROW_PAD * s, 1.0, rgba(p.border, 255));
         }
 
-        // Setting Label (left column).
-        let label_x = rect.x + 14.0 * s;
-        let ctrl_x0 = rect.x + rect.w * 0.44;
-        let ctrl_x1 = rect.x + rect.w * 0.855;
-        let label_max_w = (ctrl_x0 - label_x - 10.0 * s).max(20.0);
+        let cy = rect.center_y();
+        let (ctrl_x0, ctrl_x1) = control_zone(rect, s);
+        let label_x = rect.x + ROW_PAD * s;
         let label_style = if row.selected { FontStyle::UiSemi } else { FontStyle::Ui };
-        let label_rgb = if row.selected { p.fg } else { p.text() };
-        let (_, lh) = Canvas::measure_text(label_style, label_font, &row.label);
-        canvas.draw_text_ellipsis(
-            label_x,
-            rect.center_y() - lh * 0.5,
-            label_max_w,
-            label_style,
-            label_font,
-            rgba(label_rgb, 255),
-            &row.label,
-        );
+        let tag = row_tag(row, theme);
+        let tag_font = 11.5 * s;
+        let tag_w = tag.map_or(0.0, |(t, _)| Canvas::measure_text(FontStyle::Ui, tag_font, t).0 + 10.0 * s);
+        let label_max = (ctrl_x0 - label_x - 10.0 * s - tag_w).max(20.0);
+        text_within(canvas, label_x, cy, label_max, label_style, label_font, p.fg, &row.label);
+        if let Some((tag, rgb)) = tag {
+            let (lw, _) = Canvas::measure_text(label_style, label_font, &row.label);
+            let x = label_x + lw.min(label_max) + 10.0 * s;
+            text_at(canvas, x, cy, FontStyle::Ui, tag_font, rgb, TextAlign::Left, tag);
+        }
 
-        // Control Widget (middle-right column).
         match &row.control {
             RowControl::Toggle { on, is_default } => {
-                if let Some(sw_rect) = layout.toggle_rects.get(i).and_then(|o| *o) {
-                    canvas.draw_pill_switch(sw_rect, *on, row.selected, theme);
-                    let state_txt = if *on { "ON" } else { "OFF" };
-                    let state_rgb = if *on {
-                        if theme.is_light { p.ok } else { p.fg }
-                    } else {
-                        p.fg_muted
-                    };
-                    let (stw, sth) = Canvas::measure_text(FontStyle::Numeric, 11.5 * s, state_txt);
-                    let st_x = sw_rect.x - 10.0 * s - stw;
-                    canvas.draw_text(
-                        st_x,
-                        rect.center_y() - sth * 0.5,
-                        FontStyle::Numeric,
-                        11.5 * s,
-                        rgba(state_rgb, 255),
-                        TextAlign::Left,
-                        state_txt,
-                    );
+                if let Some(sw) = layout.toggle_rects.get(i).and_then(|o| *o) {
+                    canvas.draw_pill_switch(sw, *on, row.selected, theme);
                     if *is_default {
-                        let def_txt = "default";
-                        let (_, dh) = Canvas::measure_text(FontStyle::Ui, 11.0 * s, def_txt);
-                        canvas.draw_text(
-                            st_x - 8.0 * s,
-                            rect.center_y() - dh * 0.5,
-                            FontStyle::Ui,
-                            11.0 * s,
-                            rgba(blend(p.fg_muted, p.fg_subtle, 0.40), 235),
-                            TextAlign::Right,
-                            def_txt,
-                        );
+                        text_at(canvas, sw.x - 10.0 * s, cy, FontStyle::Ui, 12.0 * s, p.fg_subtle, TextAlign::Right, "default");
                     }
                 }
             }
-            RowControl::Slider {
-                value_text,
-                fraction,
-                reset_enabled,
-                ..
-            } => {
+            RowControl::Slider { value_text, fraction, reset_enabled, .. } => {
                 if let Some(sl) = slider_iter.next() {
-                    // Value pill on left of slider track
-                    let val_pill = Rect::new(
-                        ctrl_x0,
-                        rect.center_y() - 11.5 * s,
-                        84.0 * s,
-                        23.0 * s,
-                    );
-                    let (_, vh) = Canvas::measure_text(FontStyle::Numeric, 12.0 * s, value_text);
-                    canvas.draw_text(
-                        val_pill.x + val_pill.w * 0.5,
-                        val_pill.center_y() - vh * 0.5,
-                        FontStyle::Numeric,
-                        12.0 * s,
-                        rgba(theme.accent_primary, 255),
-                        TextAlign::Center,
-                        value_text,
-                    );
-
-                    // Tactile rounded slider
+                    let value_right = sl.track_rect.x - 14.0 * s;
+                    text_at(canvas, value_right, cy, FontStyle::Numeric, val_font, p.fg, TextAlign::Right, value_text);
                     canvas.draw_slider(sl.track_rect, *fraction, row.selected, theme);
-
-                    // Clickable [Reset] pill
                     let rr = sl.reset_rect;
-                    canvas.fill_rounded_rect(
-                        rr,
-                        rr.h * 0.5,
-                        super::liquor_perf::faded(if *reset_enabled { theme.border_card } else { theme.divider }, 0.6),
-                    );
-                    let (_, rh) = Canvas::measure_text(FontStyle::UiSemi, 11.0 * s, "Reset");
-                    canvas.draw_text(
-                        rr.x + rr.w * 0.5,
-                        rr.center_y() - rh * 0.5,
-                        FontStyle::UiSemi,
-                        11.0 * s,
-                        rgba(if *reset_enabled { p.fg } else { p.fg_subtle }, 240),
-                        TextAlign::Center,
-                        "Reset",
-                    );
+                    let (line, ink) = if *reset_enabled { (p.border_strong, p.fg) } else { (p.border, p.fg_subtle) };
+                    canvas.stroke_rounded_rect(rr, radius, 1.0, rgba(line, 255));
+                    text_at(canvas, rr.x + rr.w * 0.5, cy, FontStyle::Ui, 12.0 * s, ink, TextAlign::Center, "Reset");
                 }
             }
             RowControl::SegmentedEdit { value } => {
-                let pill_h = 25.0 * s;
-                let max_w = (ctrl_x1 - ctrl_x0).max(80.0 * s);
-                let (vw, vh) = Canvas::measure_text(FontStyle::UiBold, val_font, value);
-                let pill_w = (vw + 54.0 * s).clamp(112.0 * s, max_w);
-                let pill = Rect::new(ctrl_x1 - pill_w, rect.center_y() - pill_h * 0.5, pill_w, pill_h);
-                canvas.fill_rounded_rect_grad_h(
-                    pill,
-                    pill_h * 0.5,
-                    rgba(theme.accent_primary, if theme.is_light { 30 } else { 54 }),
-                    rgba(theme.accent_warm, if theme.is_light { 24 } else { 44 }),
-                );
-                let chev_size = 7.5 * s;
-                canvas.draw_chevron(
-                    pill.x + 14.0 * s,
-                    pill.center_y(),
-                    chev_size,
-                    false,
-                    1.6 * s,
-                    rgba(theme.accent_warm, 255),
-                );
-                canvas.draw_chevron(
-                    pill.right() - 14.0 * s,
-                    pill.center_y(),
-                    chev_size,
-                    true,
-                    1.6 * s,
-                    rgba(theme.accent_warm, 255),
-                );
-                let inner_max = (pill.w - 42.0 * s).max(16.0);
-                let (tw, _) = Canvas::measure_text(FontStyle::UiBold, val_font, value);
-                if tw <= inner_max {
-                    canvas.draw_text(
-                        pill.x + pill.w * 0.5,
-                        pill.center_y() - vh * 0.5,
-                        FontStyle::UiBold,
-                        val_font,
-                        rgba(p.fg, 255),
-                        TextAlign::Center,
-                        value,
-                    );
+                // Being changed: a box in the accent, an arrow on each side.
+                let (vw, _) = Canvas::measure_text(FontStyle::UiSemi, val_font, value);
+                let w = (vw + 56.0 * s).clamp(112.0 * s, ctrl_x1 - ctrl_x0);
+                let h = 25.0 * s;
+                let pill = Rect::new(ctrl_x1 - w, cy - h * 0.5, w, h);
+                canvas.fill_rounded_rect(pill, radius, rgba(p.bg, 255));
+                canvas.stroke_rounded_rect(pill, radius, 1.0, rgba(theme.accent_primary, 255));
+                for (x, right) in [(pill.x + 14.0 * s, false), (pill.right() - 14.0 * s, true)] {
+                    canvas.draw_chevron(x, cy, 6.5 * s, right, 1.5 * s, rgba(theme.accent_primary, 255));
+                }
+                let inner = pill.w - 42.0 * s;
+                if vw <= inner {
+                    text_at(canvas, pill.x + pill.w * 0.5, cy, FontStyle::UiSemi, val_font, p.fg, TextAlign::Center, value);
                 } else {
-                    canvas.draw_text_ellipsis(
-                        pill.x + 22.0 * s,
-                        pill.center_y() - vh * 0.5,
-                        inner_max,
-                        FontStyle::UiBold,
-                        val_font,
-                        rgba(p.fg, 255),
-                        value,
-                    );
+                    text_within(canvas, pill.x + 21.0 * s, cy, inner, FontStyle::UiSemi, val_font, p.fg, value);
                 }
             }
             RowControl::RebindListening { prompt } => {
-                let pill_h = 24.0 * s;
-                let pill_w = (ctrl_x1 - ctrl_x0).min(196.0 * s);
-                let pill = Rect::new(ctrl_x1 - pill_w, rect.center_y() - pill_h * 0.5, pill_w, pill_h);
-                canvas.fill_rounded_rect(pill, pill_h * 0.5, rgba(p.warn, 38));
-                let (_, vh) = Canvas::measure_text(FontStyle::UiSemi, 12.0 * s, prompt);
-                canvas.draw_text(
-                    pill.x + pill.w * 0.5,
-                    pill.center_y() - vh * 0.5,
-                    FontStyle::UiSemi,
-                    12.0 * s,
-                    rgba(p.warn, 255),
-                    TextAlign::Center,
-                    prompt,
-                );
+                text_ending(canvas, ctrl_x0, ctrl_x1, cy, FontStyle::UiSemi, val_font, p.warn, prompt);
             }
             RowControl::EnvLocked { value } => {
-                let pill_h = 23.0 * s;
-                let max_w = (ctrl_x1 - ctrl_x0).max(60.0 * s);
-                let (vw, vh) = Canvas::measure_text(FontStyle::UiSemi, 12.5 * s, value);
-                let pill_w = (vw + 34.0 * s).min(max_w);
-                let pill = Rect::new(ctrl_x1 - pill_w, rect.center_y() - pill_h * 0.5, pill_w, pill_h);
-                let pill_r = metrics::RADIUS_INNER * s;
-                canvas.fill_rounded_rect(pill, pill_r, rgba(p.warn, if theme.is_light { 24 } else { 32 }));
-                canvas.fill_circle(pill.x + 11.0 * s, pill.center_y(), 2.8 * s, rgba(p.warn, 255));
-                canvas.draw_text_ellipsis(
-                    pill.x + 19.0 * s,
-                    pill.center_y() - vh * 0.5,
-                    (pill.w - 28.0 * s).max(10.0),
-                    FontStyle::UiSemi,
-                    12.5 * s,
-                    rgba(p.warn, 255),
-                    value,
-                );
+                text_ending(canvas, ctrl_x0, ctrl_x1, cy, FontStyle::Ui, val_font, p.warn, value);
             }
             RowControl::Choice { value } => {
-                let pill_h = 23.0 * s;
-                let max_w = (ctrl_x1 - ctrl_x0).max(60.0 * s);
-                let style = if row.selected { FontStyle::UiSemi } else { FontStyle::Ui };
-                let (vw, vh) = Canvas::measure_text(style, val_font, value);
-                let pill_w = (vw + 24.0 * s).clamp(58.0 * s, max_w);
-                let pill = Rect::new(ctrl_x1 - pill_w, rect.center_y() - pill_h * 0.5, pill_w, pill_h);
-                if row.selected {
-                    canvas.fill_rounded_rect(pill, metrics::RADIUS_INNER * s, super::liquor_perf::faded(theme.border_focus, 0.22));
-                }
-                let val_rgb = if row.selected { p.fg } else { blend(p.fg, p.fg_muted, 0.25) };
-                if vw <= pill.w - 18.0 * s {
-                    canvas.draw_text(
-                        pill.x + pill.w * 0.5,
-                        pill.center_y() - vh * 0.5,
-                        style,
-                        val_font,
-                        rgba(val_rgb, 255),
-                        TextAlign::Center,
-                        value,
-                    );
-                } else {
-                    canvas.draw_text_ellipsis(
-                        pill.x + 10.0 * s,
-                        pill.center_y() - vh * 0.5,
-                        (pill.w - 18.0 * s).max(10.0),
-                        style,
-                        val_font,
-                        rgba(val_rgb, 255),
-                        value,
-                    );
-                }
+                let (style, rgb) = if row.selected { (FontStyle::UiSemi, p.fg) } else { (FontStyle::Ui, p.fg_muted) };
+                text_ending(canvas, ctrl_x0, ctrl_x1, cy, style, val_font, rgb, value);
             }
-        }
-
-        // Right-aligned timing micro-badge (`now`, `resets`, `next start`, `env`, `rebind`).
-        if !row.when_text.is_empty() {
-            let (short_when, dot_rgb) = compact_when(&row.when_text, row.when_tone, theme);
-            let (ww, wh) = Canvas::measure_text(FontStyle::UiSemi, when_font, short_when);
-            let wx = rect.right() - 10.0 * s;
-            let text_left = wx - ww;
-            canvas.draw_text(
-                wx,
-                rect.center_y() - wh * 0.5,
-                FontStyle::UiSemi,
-                when_font,
-                rgba(
-                    if row.selected { dot_rgb } else { blend(dot_rgb, p.fg_muted, 0.35) },
-                    245,
-                ),
-                TextAlign::Right,
-                short_when,
-            );
-            canvas.fill_circle(
-                text_left - 8.5 * s,
-                rect.center_y(),
-                2.3 * s,
-                rgba(dot_rgb, 235),
-            );
         }
     }
 
-    // Slim rounded scrollbar track + thumb when the page scrolls past VISIBLE_ROWS.
+    // A slim scrollbar when the page has more rows than fit.
     if model.total_items > VISIBLE_ROWS {
-        let track_x = card.right() - 8.5 * s;
-        let track_y = card.y + head_h + 10.0 * s;
-        let track_h = card.bottom() - 12.0 * s - track_y;
-        let track_w = 3.5 * s;
-        canvas.fill_rounded_rect(
-            Rect::new(track_x, track_y, track_w, track_h),
-            track_w * 0.5,
-            theme.divider,
-        );
-        let visible_frac = (VISIBLE_ROWS as f32 / model.total_items as f32).clamp(0.14, 1.0);
-        let thumb_h = (track_h * visible_frac).max(24.0 * s);
-        let max_scroll = model.total_items.saturating_sub(VISIBLE_ROWS).max(1) as f32;
-        let pos_frac = (model.scroll_top as f32 / max_scroll).clamp(0.0, 1.0);
-        let thumb_y = track_y + (track_h - thumb_h) * pos_frac;
-        canvas.fill_rounded_rect_grad_v(
-            Rect::new(track_x, thumb_y, track_w, thumb_h),
-            track_w * 0.5,
-            rgba(theme.accent_primary, 220),
-            rgba(theme.accent_warm, 220),
-        );
+        let track_w = 3.0 * s;
+        let track_y = card.y + LIST_HEAD_H * s;
+        let track = Rect::new(card.right() - 8.0 * s, track_y, track_w, card.bottom() - 8.0 * s - track_y);
+        let thumb_h = (track.h * VISIBLE_ROWS as f32 / model.total_items as f32).max(24.0 * s);
+        let max_scroll = (model.total_items - VISIBLE_ROWS) as f32;
+        let at = (model.scroll_top as f32 / max_scroll).clamp(0.0, 1.0);
+        let thumb = Rect::new(track.x, track.y + (track.h - thumb_h) * at, track_w, thumb_h);
+        canvas.fill_rounded_rect(thumb, track_w * 0.5, rgba(p.border_strong, 255));
     }
 }
 
-/// The top bar's frame generation pill: XeSS's while it is in play (its rate, or what holds it), else the layer's
+/// Where a row's control lies: left and right edge.
+fn control_zone(row: Rect, s: f32) -> (f32, f32) {
+    (row.x + row.w * 0.44, row.right() - ROW_PAD * s)
+}
+
+/// The frame generation figure: XeSS's while it is in play (its rate, or what holds it), else the layer's
 /// generator `name` at `extra` generated frames to each of the game's; none while nothing generates.
 fn fg_badge(xess: Option<String>, extra: u32, name: &str) -> Option<String> {
     xess.or_else(|| (extra > 0).then(|| format!("{name} FG {}x", extra + 1)))
@@ -1626,11 +1175,11 @@ const RESTART_PREFIX: &str = "restart required";
 fn status_heading(note: &str) -> (&'static str, bool) {
     let note = note.trim();
     if note.is_empty() {
-        ("SESSION SNAPSHOT", false)
+        ("Session", false)
     } else if note.get(..RESTART_PREFIX.len()).is_some_and(|head| head.eq_ignore_ascii_case(RESTART_PREFIX)) {
-        ("RESTART REQUIRED", true)
+        ("Restart required", true)
     } else {
-        ("ENGINE & STATUS", false)
+        ("Status", false)
     }
 }
 
@@ -1661,275 +1210,100 @@ fn tone_rgb(t: Tone, theme: &GlassTheme) -> [u8; 3] {
     }
 }
 
-fn paint_inspector_card(
+/// Paints `lines` from `y` on and gives the y under the last one.
+#[allow(clippy::too_many_arguments)]
+fn paint_lines(
     canvas: &mut Canvas,
-    model: &MenuModel,
-    layout: &MenuLayout,
-    theme: &GlassTheme,
-) {
+    x: f32,
+    mut y: f32,
+    line_h: f32,
+    style: FontStyle,
+    size: f32,
+    rgb: [u8; 3],
+    lines: &[String],
+) -> f32 {
+    for line in lines {
+        canvas.draw_text(x, y, style, size, rgba(rgb, 255), TextAlign::Left, line);
+        y += line_h;
+    }
+    y
+}
+
+/// The side column's first part: the selected setting in full.
+fn paint_inspector(canvas: &mut Canvas, model: &MenuModel, layout: &MenuLayout, theme: &GlassTheme) {
     let s = layout.scale;
     let p = &theme.palette;
-    let card = layout.right_inspector;
-    draw_glass_card(canvas, card, metrics::RADIUS_CARD * s, theme);
-
-    let pad_x = 18.0 * s;
-    let content_w = card.w - 2.0 * pad_x;
-    let mut y = card.y + 16.0 * s;
-
-    // Eyebrow header
-    let eye_font = 10.5 * s;
-    let (_, eh) = Canvas::measure_text(FontStyle::UiBold, eye_font, "SELECTED SETTING");
-    canvas.draw_text(
-        card.x + pad_x,
-        y,
-        FontStyle::UiBold,
-        eye_font,
-        rgba(theme.accent_primary, 240),
-        TextAlign::Left,
-        "SELECTED SETTING",
-    );
-    y += eh + 8.0 * s;
-
     let Some(sel) = model.selected_row() else {
         return;
     };
+    let area = layout.right_inspector;
+    let x = area.x + SIDE_PAD * s;
+    let w = area.w - 2.0 * SIDE_PAD * s;
 
-    // Option Title
-    let title_font = 18.0 * s;
-    let (_, th) = Canvas::measure_text(FontStyle::Display, title_font, &sel.label);
-    canvas.draw_text_ellipsis(
-        card.x + pad_x,
-        y,
-        content_w,
-        FontStyle::Display,
-        title_font,
-        rgba(p.fg, 255),
-        &sel.label,
-    );
-    y += th + 10.0 * s;
+    text_within(canvas, x, area.y + 24.0 * s, w, FontStyle::UiSemi, 17.0 * s, p.fg, &sel.label);
 
-    // Current Value + Timing Pills
-    let val_str: &str = match &sel.control {
-        RowControl::Toggle { on, is_default } => {
-            if *is_default {
-                if *on { "Default (ON)" } else { "Default (OFF)" }
-            } else if *on {
-                "Enabled"
-            } else {
-                "Disabled"
-            }
-        }
-        RowControl::Choice { value }
-        | RowControl::SegmentedEdit { value }
-        | RowControl::EnvLocked { value } => value,
+    let value: &str = match &sel.control {
+        RowControl::Toggle { on: true, is_default: true } => "On (default)",
+        RowControl::Toggle { on: false, is_default: true } => "Off (default)",
+        RowControl::Toggle { on: true, .. } => "On",
+        RowControl::Toggle { on: false, .. } => "Off",
+        RowControl::Choice { value } | RowControl::SegmentedEdit { value } | RowControl::EnvLocked { value } => value,
         RowControl::Slider { value_text, .. } => value_text,
         RowControl::RebindListening { prompt } => prompt,
     };
-    let pill_h = 24.0 * s;
-    let w1 = draw_status_chip(
-        canvas,
-        card.x + pad_x,
-        y,
-        pill_h,
-        s,
-        theme.accent_primary,
-        val_str,
-        theme,
-        true,
-    );
-    if !sel.when_text.is_empty() {
-        let (short_when, dot) = compact_when(&sel.when_text, sel.when_tone, theme);
-        let when_label = match short_when {
-            "live" => "Instant",
-            "reset" => "Instant Reset",
-            "restart" => "Next Launch",
-            "env" => "Env Locked",
-            other => other,
-        };
-        let next_x = card.x + pad_x + w1 + 8.0 * s;
-        if next_x + 90.0 * s < card.right() - pad_x {
-            draw_status_chip(canvas, next_x, y, pill_h, s, dot, when_label, theme, false);
-        }
+    let when = match compact_when(&sel.when_text, sel.when_tone, theme) {
+        ("live", _) => ("applies at once", p.fg_muted),
+        ("reset", _) => ("applies at once, picture resets", p.fg_muted),
+        ("restart", rgb) => ("applies at the next start", rgb),
+        ("env", rgb) => ("set outside the game", rgb),
+        // The value already says it.
+        ("rebind" | "listen", _) => ("", p.fg_muted),
+        other => other,
+    };
+    let line_cy = area.y + 47.0 * s;
+    let font = 13.0 * s;
+    let when_w = if when.0.is_empty() { 0.0 } else { Canvas::measure_text(FontStyle::Ui, font, when.0).0 + 10.0 * s };
+    let value_max = (w - when_w).max(40.0 * s);
+    text_within(canvas, x, line_cy, value_max, FontStyle::UiSemi, font, theme.accent_primary, value);
+    if when_w > 0.0 {
+        let vw = Canvas::measure_text(FontStyle::UiSemi, font, value).0.min(value_max);
+        text_at(canvas, x + vw + 10.0 * s, line_cy, FontStyle::Ui, font, when.1, TextAlign::Left, when.0);
     }
-    y += pill_h + 12.0 * s;
 
-    canvas.fill_hline(card.x + pad_x, y, content_w, 1.0, theme.divider);
-    y += 12.0 * s;
-
-    // Description (cleanly word-wrapped at exact proportional pixel width).
-    let desc_font = 13.0 * s;
+    // What it does, then when it takes effect.
     let line_h = 18.5 * s;
-    let effect_box_h = 54.0 * s;
-    let max_desc_h = (card.bottom() - 14.0 * s - effect_box_h - 10.0 * s - y).max(line_h);
-    let max_desc_lines = (max_desc_h / line_h).floor().clamp(1.0, 4.0) as usize;
-    let about_text = if model.selected_about.is_empty() {
-        "Configure this option to tune visual fidelity, latency, or frame pacing."
-    } else {
-        &model.selected_about
+    let about: &str = if model.selected_about.is_empty() { "" } else { &model.selected_about };
+    let effect: &str = if model.selected_effect.is_empty() { "Saved to settings.ini." } else { &model.selected_effect };
+    let y = area.y + 66.0 * s;
+    let y = paint_lines(canvas, x, y, line_h, FontStyle::Ui, font, p.fg, &Canvas::wrap_text(FontStyle::Ui, font, about, w, 5));
+    let effect_rgb = match model.effect_tone {
+        Tone::Later | Tone::Fixed => p.warn,
+        _ => p.fg_muted,
     };
-    for line in Canvas::wrap_text(FontStyle::Ui, desc_font, about_text, content_w, max_desc_lines) {
-        canvas.draw_text(
-            card.x + pad_x,
-            y,
-            FontStyle::Ui,
-            desc_font,
-            rgba(p.fg_muted, 248),
-            TextAlign::Left,
-            &line,
-        );
-        y += line_h;
-    }
-
-    // Apply-timing callout box anchored cleanly to bottom of Card 1.
-    let eff_rect = Rect::new(
-        card.x + pad_x,
-        card.bottom() - 14.0 * s - effect_box_h,
-        content_w,
-        effect_box_h,
-    );
-    let eff_rgb = tone_rgb(model.effect_tone, theme);
-    canvas.fill_rounded_rect(
-        eff_rect,
-        10.0 * s,
-        rgba(eff_rgb, if theme.is_light { 22 } else { 28 }),
-    );
-    // Left vertical tint accent inside effect callout.
-    canvas.fill_rounded_rect(
-        Rect::new(eff_rect.x + 1.0, eff_rect.y + 8.0 * s, 3.0 * s, eff_rect.h - 16.0 * s),
-        1.5 * s,
-        rgba(eff_rgb, 240),
-    );
-    let eff_text = if model.selected_effect.is_empty() {
-        "Saved automatically to settings.ini."
-    } else {
-        &model.selected_effect
-    };
-    let eff_font = 12.0 * s;
-    let eff_lines = Canvas::wrap_text(FontStyle::UiSemi, eff_font, eff_text, eff_rect.w - 22.0 * s, 2);
-    let eff_lh = 16.5 * s;
-    let total_eh = eff_lines.len() as f32 * eff_lh;
-    let mut ey = eff_rect.center_y() - total_eh * 0.5;
-    for line in eff_lines {
-        canvas.draw_text(
-            eff_rect.x + 12.0 * s,
-            ey,
-            FontStyle::UiSemi,
-            eff_font,
-            rgba(if theme.is_light { p.fg } else { blend(p.fg, eff_rgb, 0.35) }, 255),
-            TextAlign::Left,
-            &line,
-        );
-        ey += eff_lh;
-    }
+    let left = ((area.bottom() - 8.0 * s - y - 6.0 * s) / line_h).floor().clamp(1.0, 3.0) as usize;
+    let lines = Canvas::wrap_text(FontStyle::Ui, font, effect, w, left);
+    paint_lines(canvas, x, y + 6.0 * s, line_h, FontStyle::Ui, font, effect_rgb, &lines);
 }
 
-fn paint_advisor_card(
-    canvas: &mut Canvas,
-    model: &MenuModel,
-    layout: &MenuLayout,
-    theme: &GlassTheme,
-) {
+/// The performance advisor: its verdict in a word, and what to do about it.
+fn paint_advisor(canvas: &mut Canvas, model: &MenuModel, layout: &MenuLayout, theme: &GlassTheme) {
     let s = layout.scale;
     let p = &theme.palette;
-    let card = layout.right_advisor;
-    draw_glass_card(canvas, card, metrics::RADIUS_CARD * s, theme);
-
-    let pad_x = 18.0 * s;
-    let content_w = card.w - 2.0 * pad_x;
-    let mut y = card.y + 14.0 * s;
-
-    // Classify limiter badge text & colour from advisor summary.
-    let lim_rgb = tone_rgb(model.limiter_tone, theme);
-    let badge = advisor_tag(&model.limiter_text);
-    let eye_font = 10.5 * s;
-    let (_, eh) = Canvas::measure_text(FontStyle::UiBold, eye_font, "PERFORMANCE ADVISOR");
-    canvas.draw_text(
-        card.x + pad_x,
-        y,
-        FontStyle::UiBold,
-        eye_font,
-        rgba(p.fg_muted, 240),
-        TextAlign::Left,
-        "PERFORMANCE ADVISOR",
-    );
-
-    // Compact severity chip on top-right of card.
-    let (bw, bh) = Canvas::measure_text(FontStyle::Numeric, 10.5 * s, badge);
-    let chip_w = bw + 22.0 * s;
-    let chip_h = 20.0 * s;
-    let chip = Rect::new(
-        card.right() - pad_x - chip_w,
-        y - (chip_h - eh) * 0.5,
-        chip_w,
-        chip_h,
-    );
-    canvas.fill_rounded_rect(chip, chip_h * 0.5, rgba(lim_rgb, if theme.is_light { 26 } else { 38 }));
-    canvas.fill_circle(chip.x + 8.0 * s, chip.center_y(), 2.5 * s, rgba(lim_rgb, 255));
-    canvas.draw_text(
-        chip.x + 15.0 * s,
-        chip.center_y() - bh * 0.5,
-        FontStyle::Numeric,
-        10.5 * s,
-        rgba(if theme.is_light { p.fg } else { blend(p.fg, lim_rgb, 0.30) }, 255),
-        TextAlign::Left,
-        badge,
-    );
-
-    y += eh + 12.0 * s;
-
-    // Advisor diagnosis + fix wrapped cleanly.
-    let body_font = 13.0 * s;
-    let line_h = 18.5 * s;
-    let display_limiter = model.limiter_text.replace(" - ", " \u{2014} ");
-    let lines = Canvas::wrap_text(FontStyle::UiSemi, body_font, &display_limiter, content_w, 3);
-    for (idx, line) in lines.iter().enumerate() {
-        let rgb = if idx == 0 { p.fg } else { p.fg_muted };
-        canvas.draw_text(
-            card.x + pad_x,
-            y,
-            if idx == 0 { FontStyle::UiSemi } else { FontStyle::Ui },
-            body_font,
-            rgba(rgb, 250),
-            TextAlign::Left,
-            line,
-        );
-        y += line_h;
-    }
-
-    // Subtle GPU load meter bar along the bottom of the Advisor card when available.
-    if let Some(busy) = model.telemetry.gpu_busy {
-        let bar_y = card.bottom() - 18.0 * s;
-        if bar_y > y + 2.0 * s {
-            let pct = draw_text!("{busy:.0}%");
-            let (_, lh) = Canvas::measure_text(FontStyle::UiBold, 9.5 * s, "GPU UTILIZATION");
-            let (_, ph) = Canvas::measure_text(FontStyle::Numeric, 11.0 * s, &pct);
-            canvas.draw_text(
-                card.x + pad_x,
-                bar_y - lh - 5.0 * s,
-                FontStyle::UiBold,
-                9.5 * s,
-                rgba(p.fg_subtle, 240),
-                TextAlign::Left,
-                "GPU UTILIZATION",
-            );
-            canvas.draw_text(
-                card.right() - pad_x,
-                bar_y - ph - 4.0 * s,
-                FontStyle::Numeric,
-                11.0 * s,
-                rgba(p.fg, 250),
-                TextAlign::Right,
-                &pct,
-            );
-            canvas.draw_progress_bar(
-                Rect::new(card.x + pad_x, bar_y, content_w, metrics::METER_H * s),
-                (busy / 100.0).clamp(0.0, 1.0),
-                theme.metric,
-                theme.metric,
-                theme.meter_track,
-            );
-        }
-    }
+    let area = layout.right_advisor;
+    let x = area.x + SIDE_PAD * s;
+    let w = area.w - 2.0 * SIDE_PAD * s;
+    let head_cy = area.y + 20.0 * s;
+    text_at(canvas, x, head_cy, FontStyle::UiSemi, 13.0 * s, p.fg, TextAlign::Left, "Advisor");
+    let tag = super::liquor_perf::tag_title(advisor_tag(&model.limiter_text));
+    let rgb = match model.limiter_tone {
+        Tone::Value | Tone::Text | Tone::Heading | Tone::Dim => p.fg_muted,
+        tone => tone_rgb(tone, theme),
+    };
+    text_at(canvas, x + w, head_cy, FontStyle::Ui, 12.5 * s, rgb, TextAlign::Right, &tag);
+    let text = model.limiter_text.replace(" - ", ": ");
+    let font = 13.0 * s;
+    let lines = Canvas::wrap_text(FontStyle::Ui, font, &text, w, 3);
+    paint_lines(canvas, x, area.y + 34.0 * s, 18.5 * s, FontStyle::Ui, font, p.fg_muted, &lines);
 }
 
 fn advisor_tag(summary: &str) -> &'static str {
@@ -1955,197 +1329,79 @@ fn advisor_tag(summary: &str) -> &'static str {
     }
 }
 
-fn paint_status_card(
-    canvas: &mut Canvas,
-    model: &MenuModel,
-    layout: &MenuLayout,
-    theme: &GlassTheme,
-) {
+/// The side column's last part: what the engine reports, then the figures.
+fn paint_status(canvas: &mut Canvas, model: &MenuModel, layout: &MenuLayout, theme: &GlassTheme) {
     let s = layout.scale;
     let p = &theme.palette;
-    let card = layout.right_status;
-    draw_glass_card(canvas, card, metrics::RADIUS_CARD * s, theme);
+    let area = layout.right_status;
+    let x = area.x + SIDE_PAD * s;
+    let w = area.w - 2.0 * SIDE_PAD * s;
 
-    let pad_x = 18.0 * s;
-    let content_w = card.w - 2.0 * pad_x;
-    let mut y = card.y + 14.0 * s;
-
-    let has_note = !model.status_note.trim().is_empty();
     let (heading, restart) = status_heading(&model.status_note);
-    let eye_font = 10.5 * s;
-    let (_, eh) = Canvas::measure_text(FontStyle::UiBold, eye_font, heading);
-    if restart {
-        // A warning band behind the heading: the choice is saved, not running.
-        canvas.fill_rounded_rect(
-            Rect::new(card.x + pad_x - 6.0 * s, y - 3.0 * s, content_w + 12.0 * s, eh + 6.0 * s),
-            6.0 * s,
-            rgba(p.warn, if theme.is_light { 40 } else { 52 }),
-        );
+    let head_rgb = if restart { p.warn } else { p.fg };
+    text_at(canvas, x, area.y + 20.0 * s, FontStyle::UiSemi, 13.0 * s, head_rgb, TextAlign::Left, heading);
+    let mut y = area.y + 34.0 * s;
+    if !model.status_note.trim().is_empty() {
+        let font = 12.5 * s;
+        let lines = Canvas::wrap_text(FontStyle::UiSemi, font, &model.status_note, w, 3);
+        let rgb = if restart { p.fg } else { p.fg_muted };
+        y = paint_lines(canvas, x, y, 17.5 * s, FontStyle::Ui, font, rgb, &lines);
     }
-    canvas.draw_text(
-        card.x + pad_x,
-        y,
-        FontStyle::UiBold,
-        eye_font,
-        rgba(if restart { p.warn } else { theme.accent_warm }, 240),
-        TextAlign::Left,
-        heading,
-    );
-    y += eh + 10.0 * s;
 
-    if has_note {
-        let note_rgb = if restart { p.warn } else { tone_rgb(model.status_tone, theme) };
-        let note_font = 12.5 * s;
-        let line_h = 17.5 * s;
-        for line in Canvas::wrap_text(FontStyle::UiSemi, note_font, &model.status_note, content_w, 3) {
-            canvas.draw_text(
-                card.x + pad_x,
-                y,
-                FontStyle::UiSemi,
-                note_font,
-                rgba(if theme.is_light { p.fg } else { blend(p.fg, note_rgb, 0.30) }, 255),
-                TextAlign::Left,
-                &line,
-            );
-            y += line_h;
+    let t = &model.telemetry;
+    // "RR ON" beside the upscaler, HDR beside the output it is on.
+    let join = |a: &Option<String>, b: &Option<String>| match (a, b) {
+        (Some(a), Some(b)) => Some(format!("{a} \u{00B7} {}", b.trim_end_matches(" ON"))),
+        (Some(one), None) | (None, Some(one)) => Some(one.trim_end_matches(" ON").to_owned()),
+        (None, None) => None,
+    };
+    let rows = [
+        ("GPU", t.gpu_busy.map(|v| format!("{v:.0}%"))),
+        ("VRAM", t.vram_used_gb.zip(t.vram_budget_gb).map(|(used, budget)| format!("{used:.1} of {budget:.1} GB"))),
+        ("Output", join(&t.output_label, &t.hdr_badge).map(|v| v.replace("->", "\u{2192}"))),
+        ("Upscaler", join(&t.upscaler_badge, &t.rt_badge)),
+        ("Frame generation", t.fg_badge.clone()),
+    ];
+    let step = 20.0 * s;
+    let count = rows.iter().filter(|(_, v)| v.is_some()).count() as f32;
+    // On the bottom of the column, unless a long note needs the room.
+    let mut cy = (area.bottom() - 14.0 * s - count * step).max(y + 4.0 * s) + step * 0.5;
+    for (label, value) in rows {
+        let Some(value) = value else { continue };
+        if cy + step * 0.5 > area.bottom() {
+            break;
         }
-    }
-
-    // Compact 2-column pipeline readout tiles at bottom of Status card.
-    let tile_h = 38.0 * s;
-    let tile_y = card.bottom() - 12.0 * s - tile_h;
-    if tile_y > y + 4.0 * s {
-        let gap = 10.0 * s;
-        let tile_w = (content_w - gap) * 0.5;
-        let left_val = model
-            .telemetry
-            .output_label
-            .as_deref()
-            .unwrap_or("Auto Display");
-        let right_val = model
-            .telemetry
-            .fg_badge
-            .as_deref()
-            .or(model.telemetry.upscaler_badge.as_deref())
-            .or(model.telemetry.hdr_badge.as_deref())
-            .unwrap_or("Standard Pipeline");
-
-        draw_mini_tile(
-            canvas,
-            Rect::new(card.x + pad_x, tile_y, tile_w, tile_h),
-            "OUTPUT",
-            left_val,
-            s,
-            theme,
-        );
-        draw_mini_tile(
-            canvas,
-            Rect::new(card.x + pad_x + tile_w + gap, tile_y, tile_w, tile_h),
-            "PIPELINE",
-            right_val,
-            s,
-            theme,
-        );
+        let font = 12.5 * s;
+        text_at(canvas, x, cy, FontStyle::Ui, font, p.fg_muted, TextAlign::Left, label);
+        let (lw, _) = Canvas::measure_text(FontStyle::Ui, font, label);
+        text_ending(canvas, x + lw + 12.0 * s, x + w, cy, FontStyle::Numeric, font, p.fg, &value);
+        cy += step;
     }
 }
 
-fn draw_mini_tile(
-    canvas: &mut Canvas,
-    rect: Rect,
-    k: &str,
-    v: &str,
-    s: f32,
-    theme: &GlassTheme,
-) {
-    let p = &theme.palette;
-    canvas.fill_rounded_rect(rect, metrics::RADIUS_TILE * s, super::liquor_perf::faded(theme.pill_rail_bg, 0.5));
-    canvas.draw_text(
-        rect.x + 11.0 * s,
-        rect.y + 5.0 * s,
-        FontStyle::UiBold,
-        9.0 * s,
-        rgba(p.fg_subtle, 245),
-        TextAlign::Left,
-        k,
-    );
-    canvas.draw_text_ellipsis(
-        rect.x + 11.0 * s,
-        rect.y + 18.5 * s,
-        (rect.w - 20.0 * s).max(12.0),
-        FontStyle::Numeric,
-        12.0 * s,
-        rgba(p.fg, 255),
-        v,
-    );
-}
-
-fn paint_footer(
-    canvas: &mut Canvas,
-    model: &MenuModel,
-    layout: &MenuLayout,
-    theme: &GlassTheme,
-    theme_name: &str,
-) {
+fn paint_footer(canvas: &mut Canvas, model: &MenuModel, layout: &MenuLayout, theme: &GlassTheme) {
     let s = layout.scale;
     let p = &theme.palette;
     let foot = layout.footer;
     let cy = foot.center_y();
-    let mut x = foot.x + 22.0 * s;
+    let font = 12.0 * s;
 
-    let key_font = 10.5 * s;
-    let act_font = 12.0 * s;
-    let cap_h = 22.0 * s;
+    let version = concat!("v", env!("CARGO_PKG_VERSION"));
+    let right = foot.right() - PAD * s;
+    text_at(canvas, right, cy, FontStyle::Ui, font, p.fg_muted, TextAlign::Right, version);
+    let limit = right - Canvas::measure_text(FontStyle::Ui, font, version).0 - 20.0 * s;
 
-    // Right-aligned Liquor version & theme tag.
-    let sig = draw_text!("LIQUOR v{} · {theme_name}", env!("CARGO_PKG_VERSION"));
-    let (sig_w, sig_h) = Canvas::measure_text(FontStyle::Numeric, 11.0 * s, &sig);
-    let sig_x = foot.right() - 22.0 * s;
-    canvas.draw_text(
-        sig_x,
-        cy - sig_h * 0.5,
-        FontStyle::Numeric,
-        11.0 * s,
-        rgba(p.fg_subtle, 240),
-        TextAlign::Right,
-        &sig,
-    );
-    canvas.fill_circle(
-        sig_x - sig_w - 10.5 * s,
-        cy,
-        2.8 * s,
-        rgba(theme.accent_primary, 235),
-    );
-    let hints_limit = sig_x - sig_w - 28.0 * s;
-
+    let mut x = foot.x + PAD * s;
     for hint in &model.hints {
-        let (kw, kh) = Canvas::measure_text(FontStyle::Mono, key_font, &hint.key);
-        let (aw, ah) = Canvas::measure_text(FontStyle::Ui, act_font, &hint.action);
-        let cap_w = kw + 14.0 * s;
-        let item_w = cap_w + 7.0 * s + aw;
-        if x + item_w > hints_limit {
+        let (kw, _) = Canvas::measure_text(FontStyle::UiSemi, font, &hint.key);
+        let (aw, _) = Canvas::measure_text(FontStyle::Ui, font, &hint.action);
+        let w = kw + 7.0 * s + aw;
+        if x + w > limit {
             break;
         }
-        let cap = Rect::new(x, cy - cap_h * 0.5, cap_w, cap_h);
-        canvas.fill_rounded_rect(cap, metrics::RADIUS_INNER * s, theme.keycap_bg);
-        canvas.draw_text(
-            cap.x + cap.w * 0.5,
-            cap.center_y() - kh * 0.5,
-            FontStyle::Mono,
-            key_font,
-            rgba(p.fg, 250),
-            TextAlign::Center,
-            &hint.key,
-        );
-        canvas.draw_text(
-            cap.right() + 7.0 * s,
-            cy - ah * 0.5,
-            FontStyle::Ui,
-            act_font,
-            rgba(p.fg_muted, 245),
-            TextAlign::Left,
-            &hint.action,
-        );
-        x += item_w + 18.0 * s;
+        text_at(canvas, x, cy, FontStyle::UiSemi, font, p.fg, TextAlign::Left, &hint.key);
+        text_at(canvas, x + kw + 7.0 * s, cy, FontStyle::Ui, font, p.fg_muted, TextAlign::Left, &hint.action);
+        x += w + 24.0 * s;
     }
 }
 
@@ -3367,13 +2623,11 @@ mod tests {
             "pixel inside clip must be painted"
         );
 
-        // Gradients, glass borders, pill switch, slider, emblem, and out-of-bounds coords.
+        // Gradients, glass borders, pill switch, slider, and out-of-bounds coords.
         canvas.fill_rounded_rect_grad_v(Rect::new(10.0, 10.0, 220.0, 120.0), 14.0, [10, 20, 48, 220], [5, 12, 28, 235]);
-        canvas.stroke_glass_rect(Rect::new(10.0, 10.0, 220.0, 120.0), 14.0, 1.0, theme.border_card, theme.top_sheen);
         canvas.draw_pill_switch(Rect::new(150.0, 24.0, 44.0, 22.0), true, true, &theme);
         canvas.draw_pill_switch(Rect::new(150.0, 54.0, 44.0, 22.0), false, false, &theme);
         canvas.draw_slider(Rect::new(30.0, 96.0, 140.0, 6.0), 0.65, true, &theme);
-        canvas.draw_liquor_emblem(Rect::new(24.0, 24.0, 32.0, 32.0), &theme);
 
         // Degenerate / negative / NaN / huge bounds must never panic.
         canvas.fill_rounded_rect(Rect::new(-500.0, -500.0, 10.0, 10.0), 4.0, [255, 0, 0, 255]);
@@ -3423,20 +2677,20 @@ mod tests {
 
     #[test]
     fn a_restart_required_status_is_a_banner() {
-        assert_eq!(status_heading(""), ("SESSION SNAPSHOT", false));
-        assert_eq!(status_heading("   "), ("SESSION SNAPSHOT", false));
-        assert_eq!(status_heading("DLSS Preset K, 2x."), ("ENGINE & STATUS", false));
-        assert_eq!(status_heading("XeSS FG 3.0.2 generates 2x"), ("ENGINE & STATUS", false));
+        assert_eq!(status_heading(""), ("Session", false));
+        assert_eq!(status_heading("   "), ("Session", false));
+        assert_eq!(status_heading("DLSS Preset K, 2x."), ("Status", false));
+        assert_eq!(status_heading("XeSS FG 3.0.2 generates 2x"), ("Status", false));
         for note in [
             "Restart required: XeSS FG 2x starts with the game.",
             "  restart required: XeSS FG could not start this session (initialization (-3)).",
             "RESTART REQUIRED",
         ] {
-            assert_eq!(status_heading(note), ("RESTART REQUIRED", true), "{note}");
+            assert_eq!(status_heading(note), ("Restart required", true), "{note}");
         }
         // Multi-byte text shorter than the prefix never panics.
-        assert_eq!(status_heading("Ré"), ("ENGINE & STATUS", false));
-        assert_eq!(status_heading("Restart"), ("ENGINE & STATUS", false));
+        assert_eq!(status_heading("Ré"), ("Status", false));
+        assert_eq!(status_heading("Restart"), ("Status", false));
 
         // The F10 report: XeSS picked, the status line says why it is not running; the card renders it.
         let mut panel = sample_panel_picture_page();
@@ -3445,7 +2699,7 @@ mod tests {
         panel.rows[rule - 1] = Row { band: Band::Plain, spans: vec![Span { column: 1, text: note.into(), tone: Tone::Later }] };
         let model = MenuModel::from_panel(&panel, sample_telemetry()).unwrap();
         assert_eq!(model.status_note, note);
-        assert_eq!(status_heading(&model.status_note), ("RESTART REQUIRED", true));
+        assert_eq!(status_heading(&model.status_note), ("Restart required", true));
         let theme = GlassTheme::from_palette(OverlayPalette::SUNSET);
         assert!(render_menu(&model, 1920, 1080, &theme).is_some());
     }
@@ -3606,11 +2860,10 @@ mod tests {
             let (canvas, layout) = render_menu(&model, w, h, &theme)
                 .unwrap_or_else(|| panic!("menu must fit {w}x{h}"));
             assert!(canvas.width <= w && canvas.height <= h, "{w}x{h}");
-            assert!(layout.left_card.right() < layout.right_inspector.x);
-            assert!(layout.header.bottom() < layout.ribbon.y);
-            assert!(layout.ribbon.bottom() < layout.left_card.y);
-            assert!(layout.left_card.bottom() < layout.footer.y);
-            assert!(layout.right_status.bottom() <= layout.footer.y);
+            assert!(layout.left_card.right() <= layout.right_inspector.x);
+            assert!(layout.header.bottom() <= layout.left_card.y);
+            assert!(layout.left_card.bottom() <= layout.footer.y + 0.01);
+            assert!(layout.right_status.bottom() <= layout.footer.y + 0.01);
             assert_eq!(layout.tab_rects.len(), 4);
             assert_eq!(layout.row_rects.len(), 14);
             assert_eq!(layout.sliders.len(), 1);
@@ -3629,7 +2882,7 @@ mod tests {
         assert!(render_menu(&model, 320, 200, &sunset).is_none());
 
         // Every LARP_OVERLAY_THEME preset renders cleanly.
-        for preset in ["sunset", "ember", "obsidian", "paper", "zinc", "chalk", "ink"] {
+        for preset in ["liquor", "sunset", "ember", "obsidian", "paper", "zinc", "chalk", "ink"] {
             let p = OverlayPalette::parse(preset);
             let theme = GlassTheme::from_palette(p);
             let (canvas, _) = render_menu(&model, 1280, 720, &theme)
@@ -3778,30 +3031,16 @@ mod tests {
 
     #[test]
     fn liquor_logo_decodes_and_blits_cleanly() {
-        let px = liquor_logo_pixels();
-        assert_eq!(px.len(), (LIQUOR_LOGO_W as usize) * (LIQUOR_LOGO_H as usize));
-        let mut opaque = 0usize;
-        for &[r, g, b, a] in px {
-            assert!(r <= a && g <= a && b <= a, "premultiplied invariant violated: {:?}", [r, g, b, a]);
-            if a > 200 {
-                opaque += 1;
-            }
+        // At every size the panels draw it, through each of its levels.
+        for h in [14.0, 20.0, 40.0, 100.0] {
+            let mut canvas = Canvas::new(400, 120);
+            let rect = crate::overlay::liquor_perf::draw_logo(&mut canvas, 10.0, 60.0, h);
+            assert_eq!(rect.w, crate::overlay::liquor_perf::logo_width(h));
+            assert!(canvas.pixels.iter().all(|&[r, g, b, a]| r <= a && g <= a && b <= a), "premultiplied");
+            let ink = canvas.pixels.iter().map(|p| f32::from(p[3]) / 255.0).sum::<f32>();
+            assert!(ink > rect.w * rect.h * 0.15, "{h}: the logo is all but empty");
+            assert_eq!(canvas.pixels[(60.0 - h * 0.5) as usize * 400 + 10][3], 0, "no box around the logo");
         }
-        assert!(opaque > 5000, "logo sprite unexpectedly empty ({opaque} opaque pixels)");
-        // Corner pixel should remain transparent (no white rectangle halo).
-        assert_eq!(px[0][3], 0, "top-left corner must be transparent");
-
-        let mut canvas = Canvas::new(160, 80);
-        canvas.draw_premul_rgba_bilinear(
-            Rect::new(10.0, 10.0, 110.0, 52.0),
-            LIQUOR_LOGO_W,
-            LIQUOR_LOGO_H,
-            px,
-        );
-        assert!(
-            canvas.pixels.iter().any(|p| p[3] > 200 && p[0] > 140),
-            "blitted chrome Liquor logo should paint visible bright pixels"
-        );
     }
 
     /// Generates a crisp 1920x1080 PNG preview of the Liquor F10 In-Game Menu
@@ -3878,7 +3117,7 @@ mod tests {
 
         let panel = sample_panel_picture_page();
         let model = MenuModel::from_panel(&panel, sample_telemetry()).unwrap();
-        let theme = GlassTheme::from_palette(OverlayPalette::SUNSET);
+        let theme = GlassTheme::from_palette(OverlayPalette::LIQUOR);
         let (menu_canvas, layout) = render_menu(&model, w, h, &theme).unwrap();
         menu_canvas.composite_onto(&mut scene, layout.origin_x as i32, layout.origin_y as i32);
 

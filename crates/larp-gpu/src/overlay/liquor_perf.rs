@@ -1,19 +1,17 @@
 //! Liquor F9 Performance HUD.
 //!
-//! One quiet, slightly see-through panel in the corner (in the spirit of
-//! VODKA's F9) that keeps Liquor's identity: the chrome script logo, the
-//! pink-cobalt-amber horizon beam along the top edge and the midnight glass
-//! palette. The simple view shows FPS, frame time, the frame-time graph, GPU
-//! load, VRAM and the 1% low; the full view adds the config line, lows, usage
-//! meters, VRAM pools, pipelines and Frame Warp. The advisor's block shows
-//! only while something is really wrong ([`LimiterInfo`]): the panel gives
-//! figures, it does not worry anyone about a game that runs well.
+//! One flat, slightly see-through panel in the corner, in the look of the
+//! launcher. The first F9 shows the logo, FPS, frame time, GPU load, VRAM and
+//! the 1% low; the second expands it with the config line, the frame-time
+//! graph, lows, usage meters, VRAM pools, pipelines and Frame Warp. The
+//! advisor's block shows only while something is really wrong
+//! ([`LimiterInfo`]): the panel gives figures, it does not worry anyone about
+//! a game that runs well.
 //!
 //! ## Zero-Impact Performance Architecture
 //! - Always rasterized off-present on the `larp-perf-overlay` background worker
 //!   thread (`overlay::perf`), never on the swap-chain Present thread.
-//! - Static glass shell + drop shadow + ambient radial glows + Horizon Beam +
-//!   bilinearly downscaled Chrome Liquor logo are cached in a 2-slot
+//! - The static panel, its shadow and the logo are cached in a 2-slot
 //!   [`PERF_BACKDROP_CACHE`] keyed by `(w, h, scale, mode, theme)` so each 2 Hz
 //!   refresh only clones the compact corner canvas (~0.4–2.1 MB) and paints
 //!   fresh text, sparkline, and meters in ~0.4–1.2 ms off-thread.
@@ -27,38 +25,74 @@ use std::sync::{Mutex, OnceLock};
 
 use super::advisor::Diagnosis;
 use super::canvas::{Canvas, FontStyle, Rect, TextAlign};
-use super::theme::{GlassTheme, blend, rgba};
+use super::theme::{GlassTheme, blend, metrics, rgba};
 use crate::framewarp::{OverlayStats as FrameWarpStats, WarpState};
 use crate::hostmem::Pool;
 
-/// Embedded high-DPI Chrome Liquor script logo (`320×156` premultiplied RGBA,
-/// zlib-compressed from `launcher/src/assets/liquor-logo.png`).
-const LIQUOR_LOGO_W: u32 = 320;
-const LIQUOR_LOGO_H: u32 = 156;
+/// The Liquor bottle and word (`472×128` premultiplied RGBA, zlib-compressed),
+/// from the same picture as the launcher's icon.
+const LIQUOR_LOGO_W: u32 = 472;
+const LIQUOR_LOGO_H: u32 = 128;
 static LIQUOR_LOGO_ZLIB: &[u8] = include_bytes!("liquor_logo.rgba.zlib");
 
-fn liquor_logo_pixels() -> &'static [[u8; 4]] {
-    static PIXELS: OnceLock<Vec<[u8; 4]>> = OnceLock::new();
-    PIXELS.get_or_init(|| {
-        let count = (LIQUOR_LOGO_W as usize) * (LIQUOR_LOGO_H as usize);
-        let mut raw = vec![0u8; count * 4];
-        let (out, rc) = zlib_rs::decompress_slice(
-            &mut raw,
-            LIQUOR_LOGO_ZLIB,
-            zlib_rs::InflateConfig::default(),
-        );
-        if rc != zlib_rs::ReturnCode::Ok || out.len() != count * 4 {
-            return vec![[0, 0, 0, 0]; count];
-        }
-        raw.chunks_exact(4)
-            .map(|c| [c[0], c[1], c[2], c[3]])
-            .collect()
+/// The logo at full, half, quarter and eighth size: the panels draw it small,
+/// and its square letters stay even only when shrunk from a near size.
+fn liquor_logo_levels() -> &'static [Vec<[u8; 4]>; 4] {
+    static LEVELS: OnceLock<[Vec<[u8; 4]>; 4]> = OnceLock::new();
+    LEVELS.get_or_init(|| {
+        let (w, h) = (LIQUOR_LOGO_W as usize, LIQUOR_LOGO_H as usize);
+        let mut raw = vec![0u8; w * h * 4];
+        let (out, rc) = zlib_rs::decompress_slice(&mut raw, LIQUOR_LOGO_ZLIB, zlib_rs::InflateConfig::default());
+        let full = if rc != zlib_rs::ReturnCode::Ok || out.len() != w * h * 4 {
+            vec![[0; 4]; w * h]
+        } else {
+            raw.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect()
+        };
+        let half = |src: &[[u8; 4]], w: usize| -> Vec<[u8; 4]> {
+            let h = src.len() / w;
+            (0..h / 2 * (w / 2))
+                .map(|i| {
+                    let at = i / (w / 2) * 2 * w + i % (w / 2) * 2;
+                    std::array::from_fn(|c| {
+                        let sum: u16 = [at, at + 1, at + w, at + w + 1].iter().map(|&p| u16::from(src[p][c])).sum();
+                        ((sum + 2) / 4) as u8
+                    })
+                })
+                .collect()
+        };
+        let (b, c, d);
+        b = half(&full, w);
+        c = half(&b, w / 2);
+        d = half(&c, w / 4);
+        [full, b, c, d]
     })
+}
+
+/// How wide the logo is at height `h`.
+pub(super) fn logo_width(h: f32) -> f32 {
+    h * (LIQUOR_LOGO_W as f32 / LIQUOR_LOGO_H as f32)
+}
+
+/// Draws the logo `h` pixels high from `x` on, centred on `cy`.
+pub(super) fn draw_logo(canvas: &mut Canvas, x: f32, cy: f32, h: f32) -> Rect {
+    let h = h.round();
+    let rect = Rect::new(x.round(), (cy - h * 0.5).round(), logo_width(h), h);
+    // The smallest level that still has a pixel for each one painted.
+    let level = (0..4).rev().find(|l| (LIQUOR_LOGO_H >> l) as f32 >= h).unwrap_or(0);
+    canvas.draw_premul_rgba_bilinear(
+        rect,
+        LIQUOR_LOGO_W >> level,
+        LIQUOR_LOGO_H >> level,
+        &liquor_logo_levels()[level as usize],
+    );
+    rect
 }
 
 /// Logical widths (before outer drop-shadow padding and DPI/panel scaling).
 pub(crate) const SIMPLE_W: f32 = 232.0;
 pub(crate) const FULL_W: f32 = 316.0;
+/// The logo's height in both views (logical px).
+const LOGO_H: f32 = 20.0;
 /// Soft drop-shadow margin around the floating glass shell (logical px).
 const SHADOW_PAD: f32 = 10.0;
 /// Desired visual clearance from the top-left output edge (logical px).
@@ -714,7 +748,7 @@ impl Pen<'_> {
     }
 
     fn divider(&mut self, theme: &GlassTheme) {
-        self.gap(9.0);
+        self.gap(10.0);
         let (x, y, w) = (self.x, self.y.round(), self.w);
         if let Some(c) = self.canvas.as_deref_mut() {
             c.fill_hline(x, y, w, 1.0, theme.divider);
@@ -725,44 +759,32 @@ impl Pen<'_> {
 
 fn pad_x(mode: HudMode) -> f32 {
     match mode {
-        HudMode::Simple => 12.0,
-        HudMode::Full => 14.0,
+        HudMode::Simple => 14.0,
+        HudMode::Full => 16.0,
     }
 }
 
 fn flow(pen: &mut Pen<'_>, snap: &PerfSnapshot, theme: &GlassTheme) {
     let full = snap.mode == HudMode::Full;
     let s = pen.s;
-    pen.gap(if full { 12.0 } else { 10.0 });
+    pen.gap(if full { 14.0 } else { 12.0 });
 
-    let r = pen.block(Section::Header, if full { 16.0 } else { 14.0 });
-    if let Some(c) = pen.canvas.as_deref_mut() {
-        paint_header(c, r, s, snap, theme);
+    let r = pen.block(Section::Header, LOGO_H);
+    if let Some(c) = pen.canvas.as_deref_mut()
+        && full
+    {
+        paint_version(c, r, s, snap, theme);
     }
-    pen.gap(if full { 9.0 } else { 7.0 });
+    pen.gap(if full { 10.0 } else { 8.0 });
 
-    let r = pen.block(Section::Hero, if full { 38.0 } else { 30.0 });
+    let r = pen.block(Section::Hero, if full { 38.0 } else { 32.0 });
     if let Some(c) = pen.canvas.as_deref_mut() {
         paint_hero(c, r, s, snap, theme);
     }
 
-    if full {
-        pen.gap(5.0);
-        let r = pen.block(Section::Config, 14.0);
-        if let Some(c) = pen.canvas.as_deref_mut() {
-            paint_config_line(c, r, s, snap, theme);
-        }
-    }
-
-    pen.gap(if full { 10.0 } else { 7.0 });
-    let r = pen.block(Section::Graph, if full { 42.0 } else { 26.0 });
-    if let Some(c) = pen.canvas.as_deref_mut() {
-        paint_graph(c, r, s, snap, theme);
-    }
-
     if !full {
-        pen.gap(9.0);
-        let r = pen.block(Section::Lows, 27.0);
+        pen.divider(theme);
+        let r = pen.block(Section::Lows, 29.0);
         if let Some(c) = pen.canvas.as_deref_mut() {
             paint_simple_trio(c, r, s, snap, theme);
         }
@@ -775,12 +797,24 @@ fn flow(pen: &mut Pen<'_>, snap: &PerfSnapshot, theme: &GlassTheme) {
                 paint_simple_alert(c, r, s, lim, theme);
             }
         }
-        pen.gap(10.0);
+        pen.gap(12.0);
         return;
     }
 
-    pen.gap(10.0);
-    let r = pen.block(Section::Lows, 29.0);
+    pen.gap(6.0);
+    let r = pen.block(Section::Config, 14.0);
+    if let Some(c) = pen.canvas.as_deref_mut() {
+        paint_config_line(c, r, s, snap, theme);
+    }
+
+    pen.gap(12.0);
+    let r = pen.block(Section::Graph, 42.0);
+    if let Some(c) = pen.canvas.as_deref_mut() {
+        paint_graph(c, r, s, snap, theme);
+    }
+
+    pen.gap(12.0);
+    let r = pen.block(Section::Lows, 31.0);
     if let Some(c) = pen.canvas.as_deref_mut() {
         paint_lows(c, r, s, snap, theme);
     }
@@ -945,10 +979,10 @@ pub(super) fn faded([r, g, b, a]: [u8; 4], factor: f32) -> [u8; 4] {
     [r, g, b, (f32::from(a) * factor).round().clamp(0.0, 255.0) as u8]
 }
 
-/// The shared Liquor shell: soft shadow, translucent midnight glass, a faint
-/// warm glow and the signature horizon beam on top. No outline.
+/// The panel shared by F9, F10, the progress card and the alerts: flat, a
+/// little see-through, with a thin line around it.
 pub(super) fn paint_shell(canvas: &mut Canvas, shell: Rect, s: f32, theme: &GlassTheme, opacity: f32) {
-    let radius = 12.0 * s;
+    let radius = metrics::RADIUS_PANEL * s;
     canvas.drop_shadow_rounded_rect(
         shell,
         radius,
@@ -957,39 +991,8 @@ pub(super) fn paint_shell(canvas: &mut Canvas, shell: Rect, s: f32, theme: &Glas
         theme.shadow_rgb,
         (theme.shadow_alpha * 0.55).min(0.40) * (opacity / GLASS_OPACITY).min(1.0),
     );
-    match theme.shell_vice {
-        Some(stops) => {
-            let stops = stops.map(|(t, c)| (t, faded(c, opacity * (220.0 / 255.0))));
-            canvas.fill_rounded_rect_stops_angle(shell, radius, 165.0, &stops);
-        }
-        None => canvas.fill_rounded_rect_grad_v(
-            shell,
-            radius,
-            faded(theme.shell_top, opacity),
-            faded(theme.shell_bottom, opacity),
-        ),
-    }
-    canvas.fill_radial_glow(
-        shell.x + 40.0 * s,
-        shell.y + 10.0 * s,
-        180.0 * s,
-        90.0 * s,
-        faded(theme.glow_tl, 0.6),
-        shell,
-        radius,
-    );
-    let beam_h = (1.6 * s).max(1.5);
-    let beam = Rect::new(shell.x + radius, shell.y, shell.w - 2.0 * radius, beam_h);
-    canvas.push_clip(beam);
-    canvas.fill_rounded_rect_stops_h(beam, beam_h * 0.5, &theme.horizon_stops);
-    canvas.pop_clip();
-}
-
-fn draw_logo(canvas: &mut Canvas, x: f32, cy: f32, h: f32) -> Rect {
-    let w = h * (LIQUOR_LOGO_W as f32 / LIQUOR_LOGO_H as f32);
-    let rect = Rect::new(x, cy - h * 0.5, w, h);
-    canvas.draw_premul_rgba_bilinear(rect, LIQUOR_LOGO_W, LIQUOR_LOGO_H, liquor_logo_pixels());
-    rect
+    canvas.fill_rounded_rect_grad_v(shell, radius, faded(theme.shell_top, opacity), faded(theme.shell_bottom, opacity));
+    canvas.stroke_rounded_rect(shell, radius, 1.0, rgba(theme.palette.border_strong, 170));
 }
 
 fn backdrop_canvas(layout: &HudLayout, theme: &GlassTheme) -> Canvas {
@@ -1015,8 +1018,7 @@ fn backdrop_canvas(layout: &HudLayout, theme: &GlassTheme) -> Canvas {
     let s = layout.scale;
     paint_shell(&mut canvas, layout.shell, s, theme, opacity);
     if let Some(header) = layout.section(Section::Header) {
-        let logo_h = if layout.mode == HudMode::Simple { 14.0 } else { 16.0 } * s;
-        draw_logo(&mut canvas, header.x - 1.0 * s, header.center_y(), logo_h);
+        draw_logo(&mut canvas, header.x, header.center_y(), LOGO_H * s);
     }
 
     let mut guard = PERF_BACKDROP_CACHE.lock().unwrap_or_else(|e| e.into_inner());
@@ -1116,57 +1118,11 @@ fn label_value(
     c.draw_text_ellipsis(x, text_top(cy, FontStyle::Ui, lf, label), max_w, FontStyle::Ui, lf, rgba(label_rgb, 235), label);
 }
 
-fn paint_header(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &GlassTheme) {
-    let p = &theme.palette;
-    let logo_w = (if snap.mode == HudMode::Simple { 14.0 } else { 16.0 }) * s * (LIQUOR_LOGO_W as f32 / LIQUOR_LOGO_H as f32);
-    let left = r.x + logo_w + 10.0 * s;
-    let font = 9.5 * s;
-    let stamp = if snap.mode == HudMode::Simple {
-        build_compact_config_stamp(snap)
-    } else {
-        draw_text!("v{}", snap.build_version)
-    };
-    let (tw, _) = Canvas::measure_text(FontStyle::Numeric, font, &stamp);
-    let y = text_top(r.center_y(), FontStyle::Numeric, font, &stamp);
-    let avail = r.right() - left;
-    if tw <= avail {
-        c.draw_text(r.right(), y, FontStyle::Numeric, font, rgba(p.fg_subtle, 235), TextAlign::Right, &stamp);
-    } else {
-        c.draw_text_ellipsis(left, y, avail, FontStyle::Numeric, font, rgba(p.fg_subtle, 235), &stamp);
-    }
-}
-
-fn build_compact_config_stamp(snap: &PerfSnapshot) -> DrawText {
-    let mut parts = DrawText::default();
-    if let Some((ow, oh)) = snap.output_size
-        && ow > 0
-        && oh > 0
-    {
-        match snap.render_size {
-            Some((rw, rh)) if rw > 0 && rh > 0 && (rw != ow || rh != oh) => {
-                parts.append_part(format_args!("{} \u{2192} {}", short_res(rw, rh), short_res(ow, oh)));
-            }
-            _ => parts.append_part(format_args!("{} native", short_res(ow, oh))),
-        }
-    }
-    if let Some(ref up) = snap.upscaler
-        && !up.is_empty()
-    {
-        match &snap.upscaler_preset {
-            Some(pr) if !pr.is_empty() => parts.append_part(format_args!("{up} {pr}")),
-            _ => parts.append_part(format_args!("{up}")),
-        }
-    }
-    if let Some(mult) = snap.fg_multiplier
-        && mult >= 1.2
-    {
-        parts.append_part(format_args!("FG {mult:.0}\u{00D7}"));
-    }
-    if parts.is_empty() {
-        draw_text!("v{}", snap.build_version)
-    } else {
-        parts
-    }
+fn paint_version(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &GlassTheme) {
+    let font = 10.5 * s;
+    let version = draw_text!("v{}", snap.build_version);
+    let y = text_top(r.center_y(), FontStyle::Ui, font, &version);
+    c.draw_text(r.right(), y, FontStyle::Ui, font, rgba(theme.palette.fg_muted, 255), TextAlign::Right, &version);
 }
 
 fn valid(v: Option<f32>) -> Option<f32> {
@@ -1191,25 +1147,24 @@ fn paint_hero(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &Glas
     let big_rgb = if big.is_some() { p.fg } else { p.fg_muted };
     c.draw_text(r.x, big_y, FontStyle::Numeric, big_font, rgba(big_rgb, 255), TextAlign::Left, &big_txt);
 
-    // "FPS" in the Liquor accent, with the real rate under it when frame
-    // generation adds frames.
-    let unit_font = if full { 11.0 } else { 9.5 } * s;
+    // "FPS", with the real rate under it when frame generation adds frames.
+    let unit_font = if full { 12.0 } else { 11.0 } * s;
     let unit_x = r.x + bw + 6.0 * s;
-    let (_, uh) = Canvas::measure_text(FontStyle::UiBold, unit_font, "FPS");
-    let unit_rgb = if theme.is_light { p.accent } else { theme.accent_primary };
+    let (_, uh) = Canvas::measure_text(FontStyle::UiSemi, unit_font, "FPS");
+    let unit_rgb = p.fg_muted;
     match real_line {
         Some(real) => {
             let real_txt = draw_text!("{real:.0} real");
-            let rf = if full { 10.5 } else { 9.0 } * s;
+            let rf = if full { 10.5 } else { 10.0 } * s;
             let (_, rh) = Canvas::measure_text(FontStyle::Ui, rf, &real_txt);
             let block = uh + 2.0 * s + rh;
             let top = r.center_y() - block * 0.5;
-            c.draw_text(unit_x, top, FontStyle::UiBold, unit_font, rgba(unit_rgb, 255), TextAlign::Left, "FPS");
+            c.draw_text(unit_x, top, FontStyle::UiSemi, unit_font, rgba(unit_rgb, 255), TextAlign::Left, "FPS");
             c.draw_text(unit_x, top + uh + 2.0 * s, FontStyle::Ui, rf, rgba(p.fg_muted, 240), TextAlign::Left, &real_txt);
         }
         None => {
             let y = big_y + bh - uh - (if full { 5.0 } else { 4.0 }) * s;
-            c.draw_text(unit_x, y, FontStyle::UiBold, unit_font, rgba(unit_rgb, 255), TextAlign::Left, "FPS");
+            c.draw_text(unit_x, y, FontStyle::UiSemi, unit_font, rgba(unit_rgb, 255), TextAlign::Left, "FPS");
         }
     }
 
@@ -1217,7 +1172,7 @@ fn paint_hero(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &Glas
     let ms_font = if full { 15.0 } else { 13.0 } * s;
     let ms_txt = valid(snap.frame_ms).map_or_else(|| draw_text!("-- ms"), |ms| draw_text!("{} ms", fmt_ms(ms)));
     let (_, mh) = Canvas::measure_text(FontStyle::Numeric, ms_font, &ms_txt);
-    let cap_font = if full { 9.5 } else { 8.5 } * s;
+    let cap_font = 10.0 * s;
     let cap = match snap.jitter_ms {
         Some(j) if full => draw_text!("\u{00B1}{j:.1} ms jitter"),
         _ => draw_text!("frame time"),
@@ -1284,9 +1239,8 @@ fn paint_graph(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &Gla
     let (top_ms, median_ms) = graph_scale_and_median(&snap.frame_times_ms);
     let guide = rgba(p.fg_subtle, if theme.is_light { 90 } else { 55 });
     let guides = [(16.667, guide), (33.333, guide)];
-    // Steady frames in the metric blue (or the theme's neon gradient);
-    // hitches brighten (amber on the neon line).
-    let hitch = if theme.graph_stops.is_some() { theme.accent_warm } else { blend(theme.metric, p.fg, 0.55) };
+    // Steady frames in the one metric colour; hitches brighten.
+    let hitch = blend(theme.metric, p.fg, 0.55);
     c.draw_frametime_graph(
         r,
         2.0 * s,
@@ -1300,7 +1254,6 @@ fn paint_graph(c: &mut Canvas, r: Rect, s: f32, snap: &PerfSnapshot, theme: &Gla
         theme.metric,
         hitch,
         p.fg,
-        theme.graph_stops.as_ref().map(|s| s.as_slice()),
     );
     c.fill_hline(r.x, r.bottom().round(), r.w, 1.0, theme.divider);
     let lf = 8.5 * s;
@@ -1314,10 +1267,10 @@ fn fps_of(ms: Option<f32>) -> DrawText {
 
 fn paint_stat(c: &mut Canvas, x: f32, y: f32, s: f32, caption: &str, value: &str, theme: &GlassTheme, full: bool) {
     let p = &theme.palette;
-    let cf = if full { 9.5 } else { 8.5 } * s;
+    let cf = 10.0 * s;
     let vf = if full { 13.5 } else { 12.0 } * s;
     let (_, ch) = Canvas::measure_text(FontStyle::Ui, cf, caption);
-    c.draw_text(x, y, FontStyle::Ui, cf, rgba(p.fg_subtle, 235), TextAlign::Left, caption);
+    c.draw_text(x, y, FontStyle::Ui, cf, rgba(p.fg_muted, 255), TextAlign::Left, caption);
     c.draw_text(x, y + ch + 2.0 * s, FontStyle::Numeric, vf, rgba(p.fg, 250), TextAlign::Left, value);
 }
 
@@ -1350,7 +1303,7 @@ fn severity_rgb(sev: LimiterSeverity, theme: &GlassTheme) -> [u8; 3] {
     }
 }
 
-fn tag_title(tag: &str) -> DrawText {
+pub(super) fn tag_title(tag: &str) -> DrawText {
     // "VRAM FULL" -> "VRAM full": keep acronyms, soften the shouting.
     const KEEP: [&str; 9] = ["GPU", "CPU", "VRAM", "RAM", "FPS", "PSO", "LIVE", "FG", "RR"];
     let mut out = DrawText::default();
@@ -1377,7 +1330,7 @@ fn tag_title(tag: &str) -> DrawText {
 fn paint_limiter(c: &mut Canvas, r: Rect, s: f32, lim: &LimiterInfo, theme: &GlassTheme) {
     let p = &theme.palette;
     let sev = severity_rgb(lim.severity, theme);
-    let radius = 8.0 * s;
+    let radius = metrics::RADIUS_CONTROL * s;
     c.fill_rounded_rect(r, radius, rgba(sev, if theme.is_light { 22 } else { 26 }));
 
     let x = r.x + 11.0 * s;
@@ -1409,7 +1362,7 @@ fn paint_limiter(c: &mut Canvas, r: Rect, s: f32, lim: &LimiterInfo, theme: &Gla
 fn paint_simple_alert(c: &mut Canvas, r: Rect, s: f32, lim: &LimiterInfo, theme: &GlassTheme) {
     let p = &theme.palette;
     let sev = severity_rgb(lim.severity, theme);
-    c.fill_rounded_rect(r, 7.0 * s, rgba(sev, if theme.is_light { 22 } else { 28 }));
+    c.fill_rounded_rect(r, metrics::RADIUS_CONTROL * s, rgba(sev, if theme.is_light { 22 } else { 28 }));
     let cy = r.center_y();
     c.fill_circle(r.x + 10.0 * s, cy, 2.8 * s, rgba(sev, 255));
     let f = 10.0 * s;
@@ -1602,17 +1555,6 @@ fn fmt_ms(ms: f32) -> DrawText {
     }
 }
 
-fn short_res(w: u32, h: u32) -> DrawText {
-    match (w, h) {
-        (3840, 2160) => draw_text!("4K"),
-        (2560, 1440) => draw_text!("1440p"),
-        (3440, 1440) => draw_text!("3440\u{00D7}1440"),
-        (1920, 1080) => draw_text!("1080p"),
-        (1280, 720) => draw_text!("720p"),
-        _ => draw_text!("{w}\u{00D7}{h}"),
-    }
-}
-
 fn fmt_count(n: u64) -> DrawText {
     use std::fmt::Write;
     let raw = draw_text!("{n}");
@@ -1791,7 +1733,7 @@ pub(crate) fn clear_pipeline_backdrop_cache() {
 }
 
 /// Renders the minimal Liquor pipeline progress card for `Place::Top`:
-/// logo, title and percentage, one slim horizon-gradient bar, and the count.
+/// logo, title and percentage, one slim bar in the logo's colours, and the count.
 pub(crate) fn render_pipeline_progress_for_output(
     panel: &super::Panel,
     out_w: u32,
@@ -1843,9 +1785,8 @@ pub(crate) fn render_pipeline_progress_for_output(
     .unwrap_or_else(|| {
         let mut c = Canvas::new(canvas_w, canvas_h);
         paint_shell(&mut c, shell, scale, theme, GLASS_OPACITY);
-        let logo = draw_logo(&mut c, x - s(1.0), title_cy, s(15.0));
-        let tx = logo.right() + s(9.0);
-        c.fill_hline(tx - s(5.0), title_cy - s(5.0), 1.0, s(10.0), theme.divider);
+        let logo = draw_logo(&mut c, x, title_cy, s(16.0));
+        let tx = logo.right() + s(12.0);
         c.draw_text(
             tx,
             text_top(title_cy, FontStyle::UiSemi, title_font, title),
@@ -1881,7 +1822,7 @@ pub(crate) fn render_pipeline_progress_for_output(
         &pct_txt,
     );
 
-    // 3. Slim bar: the Liquor horizon gradient over a quiet track.
+    // 3. Slim bar: the logo's gradient over a quiet track.
     let bar_h = s(4.0).max(3.0);
     let bar = Rect::new(x, shell.y + s(11.0 + 16.0 + 8.0), w, bar_h);
     let bar_r = bar_h * 0.5;
@@ -2352,7 +2293,7 @@ mod tests {
         assert!(vram.budget_mark_frac.is_some(), "over-budget must draw DXGI budget tick");
         snap.vram = Some(vram);
 
-        for preset in ["sunset", "ember", "obsidian", "paper", "zinc", "chalk", "ink"] {
+        for preset in ["liquor", "sunset", "ember", "obsidian", "paper", "zinc", "chalk", "ink"] {
             let theme = GlassTheme::from_palette(OverlayPalette::parse(preset));
             let (canvas, _) =
                 render_perf_hud_with_layout(&snap, 1920, 1080, 96, 1080, 100, &theme)
@@ -2637,7 +2578,7 @@ mod tests {
         };
         let (w, h) = (1500u32, 860u32);
         let mut scene = preview_scene(w, h);
-        let theme = GlassTheme::from_palette(OverlayPalette::SUNSET);
+        let theme = GlassTheme::from_palette(OverlayPalette::LIQUOR);
 
         let simple = sample_snapshot(HudMode::Simple);
         let (c_simple, _) = render_perf_hud_with_layout(&simple, 1920, 1080, 96, 1080, 100, &theme).unwrap();

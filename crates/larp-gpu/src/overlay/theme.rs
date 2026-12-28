@@ -1,28 +1,21 @@
-//! Theme palette and Glassmorphism design tokens for Liquor in-game overlays.
+//! Theme palette and design tokens for Liquor's in-game overlays.
 //!
-//! Mirrors the Liquor launcher's CSS design tokens (`launcher/src/theme.css`,
-//! `launcher/src/liquor-ui.css`, `launcher/src/shell.css`), defaulting to the
-//! signature **Sunset** theme (deep midnight navy glass, Vice Sunset pink/coral
-//! & warm Liquor amber accents, ice-blue glass borders, and the Chrome-Pink-Cobalt
-//! top horizon beam) while preserving 100% compatibility with every
-//! `LARP_OVERLAY_THEME` preset (`sunset`/`liquor`, `ember`, `obsidian`, `paper`,
-//! `zinc`, `chalk`, `ink`) and custom `key=#rrggbb` token overrides.
+//! The default **Liquor** palette is the launcher's (`launcher/src/app.css`):
+//! flat near-black panels, thin grey lines, white and grey text, with the
+//! logo's yellow-green as the only accent. The `LARP_OVERLAY_THEME` presets
+//! (`sunset`, `ember`, `obsidian`, `paper`, `zinc`, `chalk`, `ink`) and
+//! custom `key=#rrggbb` token overrides recolour the same layout.
 
 use std::sync::OnceLock;
 
 /// Shared geometry tokens (logical px, multiplied by each overlay's scale)
 /// used by both the F9 performance panel and the F10 settings menu so the two
-/// read as one family. Radii mirror the launcher's `--teq-radius` (14px) and
-/// `--teq-radius-sm` (8px).
+/// read as one family. The launcher's controls have a 4px radius.
 pub(crate) mod metrics {
-    /// Large bento card radius (hero card, settings / inspector cards).
-    pub(crate) const RADIUS_CARD: f32 = 12.0;
-    /// Small tile / row / nested well radius.
-    pub(crate) const RADIUS_TILE: f32 = 8.0;
-    /// Tight inner radius (graph well, value pills, keycaps).
-    pub(crate) const RADIUS_INNER: f32 = 6.0;
-    /// Height of the slim single-colour usage meters (GPU, VRAM).
-    pub(crate) const METER_H: f32 = 5.0;
+    /// The panels themselves.
+    pub(crate) const RADIUS_PANEL: f32 = 8.0;
+    /// Rows, tabs, value boxes and buttons.
+    pub(crate) const RADIUS_CONTROL: f32 = 4.0;
 }
 
 /// Base 13-token palette shared by every in-game overlay (F9 performance HUD,
@@ -78,7 +71,26 @@ pub(crate) fn luma([r, g, b]: [u8; 3]) -> f32 {
 }
 
 impl OverlayPalette {
-    /// The Liquor launcher's default theme ("sunset").
+    /// The Liquor launcher's own colours (`launcher/src/app.css`); the accent
+    /// is the middle of the logo's gradient.
+    pub(crate) const LIQUOR: Self = Self {
+        name: "LIQUOR",
+        bg: [0x11, 0x13, 0x18],
+        bg_elevated: [0x11, 0x13, 0x18],
+        surface: [0x1b, 0x1e, 0x26],
+        surface_hover: [0x22, 0x26, 0x30],
+        border: [0x26, 0x2a, 0x33],
+        border_strong: [0x3a, 0x40, 0x4d],
+        fg: [0xe8, 0xe9, 0xed],
+        fg_muted: [0x9d, 0xa3, 0xb0],
+        fg_subtle: [0x7f, 0x86, 0x94],
+        accent: [0xbd, 0xd3, 0x04],
+        ok: [0xa5, 0xda, 0x07],
+        warn: [0xe8, 0xa8, 0x3c],
+        danger: [0xf0, 0x6a, 0x6a],
+    };
+
+    /// Tequila's evening palette, kept as a preset.
     pub(crate) const SUNSET: Self = Self {
         name: "SUNSET",
         bg: [0x07, 0x14, 0x2b],
@@ -200,7 +212,8 @@ impl OverlayPalette {
 
     pub(crate) fn from_preset(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
-            "sunset" | "liquor" => Some(Self::SUNSET),
+            "liquor" => Some(Self::LIQUOR),
+            "sunset" => Some(Self::SUNSET),
             "ember" => Some(Self::EMBER),
             "obsidian" => Some(Self::OBSIDIAN),
             "paper" => Some(Self::PAPER),
@@ -212,7 +225,7 @@ impl OverlayPalette {
     }
 
     pub(crate) fn parse(spec: &str) -> Self {
-        let mut p = Self::SUNSET;
+        let mut p = Self::LIQUOR;
         for part in spec.split(';').map(str::trim).filter(|s| !s.is_empty()) {
             if let Some((key, val)) = part.split_once('=') {
                 if key.eq_ignore_ascii_case("preset") {
@@ -262,77 +275,40 @@ impl OverlayPalette {
     }
 }
 
-/// Full Glassmorphism UI palette derived from an [`OverlayPalette`].
+/// Full UI palette derived from an [`OverlayPalette`].
 #[derive(Debug, Clone, Copy)]
-// Every preset fills the full token set; the minimal panels use a subset.
-#[allow(dead_code)]
 pub(crate) struct GlassTheme {
     pub(crate) palette: OverlayPalette,
     pub(crate) is_light: bool,
 
-    // Outer floating shell glass backdrop
+    // The panel
     pub(crate) shell_top: [u8; 4],
     pub(crate) shell_bottom: [u8; 4],
-    pub(crate) header_top: [u8; 4],
-    pub(crate) header_bottom: [u8; 4],
-    pub(crate) footer_bg: [u8; 4],
 
-    // Bento cards & nested surfaces
-    pub(crate) card_top: [u8; 4],
-    pub(crate) card_bottom: [u8; 4],
-    pub(crate) card_nested: [u8; 4],
-    pub(crate) pill_rail_bg: [u8; 4],
-    pub(crate) pill_bg: [u8; 4],
-
-    // Borders & top specular glass highlights
+    // Lines
     pub(crate) border_outer: [u8; 4],
-    pub(crate) border_card: [u8; 4],
-    pub(crate) border_focus: [u8; 4],
-    pub(crate) top_sheen: [u8; 4],
     pub(crate) divider: [u8; 4],
 
-    // Signature gradients & Liquor accents
+    // Accents, and the gradient of the progress bar
     pub(crate) accent_primary: [u8; 3],
     pub(crate) accent_warm: [u8; 3],
     pub(crate) accent_cool: [u8; 3],
-    pub(crate) active_tab_start: [u8; 3],
-    pub(crate) active_tab_end: [u8; 3],
-    pub(crate) active_tab_fg: [u8; 3],
     pub(crate) horizon_stops: [(f32, [u8; 4]); 5],
 
-    // Ambient glass corner glows (radial)
-    pub(crate) glow_tl: [u8; 4],
-    pub(crate) glow_tr: [u8; 4],
-    pub(crate) glow_br: [u8; 4],
-
-    // Interactive row states
-    pub(crate) row_alt: [u8; 4],
-    pub(crate) row_hover: [u8; 4],
-    pub(crate) row_sel_left: [u8; 4],
-    pub(crate) row_sel_right: [u8; 4],
-    pub(crate) row_sel_border: [u8; 4],
-
-    // Widgets: toggles, sliders, segmented edit pill, keycaps
+    // Toggles, sliders, shadow
     pub(crate) toggle_on_start: [u8; 3],
-    pub(crate) toggle_on_end: [u8; 3],
-    pub(crate) toggle_off_bg: [u8; 4],
     pub(crate) toggle_thumb: [u8; 3],
     pub(crate) slider_track: [u8; 4],
     pub(crate) slider_fill_start: [u8; 3],
-    pub(crate) slider_fill_end: [u8; 3],
-    pub(crate) keycap_bg: [u8; 4],
-    pub(crate) keycap_border: [u8; 4],
     pub(crate) shadow_rgb: [u8; 3],
     pub(crate) shadow_alpha: f32,
 
-    // Live readouts: one calm blue for FPS, frame time and usage meters
-    // (never recoloured by value).
+    // The graph and the usage meters: one colour, never changed by value.
     pub(crate) metric: [u8; 3],
     pub(crate) meter_track: [u8; 4],
-    /// Optional Vice backdrop for the shell (165deg stops, alpha scaled
-    /// by the shell opacity); `None` keeps the plain vertical glass.
+    /// Optional sky behind the trophy notices (165deg stops).
     pub(crate) shell_vice: Option<[(f32, [u8; 4]); 3]>,
-    /// Optional neon gradient for the frame-time line.
+    /// Optional gradient for the edge of the trophy notices.
     pub(crate) graph_stops: Option<[(f32, [u8; 4]); 3]>,
 }
 
@@ -346,32 +322,17 @@ impl GlassTheme {
             // Liquor warm amber, Cobalt-Sky depth, and soft ice-blue glass borders.
             let pink = [0xff, 0x74, 0xbe];
             let amber = [0xff, 0xb3, 0x47];
-            let cobalt = [0x25, 0x63, 0xeb];
             let sky = [0x60, 0xa5, 0xfa];
             return Self {
                 palette: p,
                 is_light: false,
                 shell_top: [0x07, 0x12, 0x2b, 214],
                 shell_bottom: [0x05, 0x0c, 0x1f, 222],
-                header_top: [0x06, 0x0f, 0x24, 120],
-                header_bottom: [0x0b, 0x1c, 0x42, 96],
-                footer_bg: [0x05, 0x0d, 0x20, 110],
-                card_top: [0x1f, 0x17, 0x4a, 150],
-                card_bottom: [0x17, 0x10, 0x38, 170],
-                card_nested: [0x26, 0x1b, 0x56, 170],
-                pill_rail_bg: [0x0e, 0x0a, 0x26, 200],
-                pill_bg: [0x24, 0x19, 0x4e, 190],
                 border_outer: [0xb4, 0xd6, 0xff, 54],
-                border_card: [0xb4, 0xd6, 0xff, 40],
-                border_focus: [0xff, 0x8a, 0xca, 148],
-                top_sheen: [0xd8, 0xea, 0xff, 56],
                 divider: [0xa0, 0xc8, 0xff, 34],
                 accent_primary: pink,
                 accent_warm: amber,
                 accent_cool: sky,
-                active_tab_start: pink,
-                active_tab_end: cobalt,
-                active_tab_fg: [0xff, 0xff, 0xff],
                 horizon_stops: [
                     (0.00, [0x1d, 0x4e, 0xd8, 220]),
                     (0.24, [0x60, 0xa5, 0xfa, 245]),
@@ -379,23 +340,10 @@ impl GlassTheme {
                     (0.76, [0xff, 0x74, 0xbe, 255]),
                     (1.00, [0xff, 0xb3, 0x47, 235]),
                 ],
-                glow_tl: [0xff, 0x74, 0xbe, 36],
-                glow_tr: [0xff, 0xb3, 0x47, 22],
-                glow_br: [0x3b, 0x82, 0xf6, 30],
-                row_alt: [0x22, 0x18, 0x4c, 48],
-                row_hover: [0x38, 0x82, 0xf6, 46],
-                row_sel_left: [0xff, 0x74, 0xbe, 52],
-                row_sel_right: [0x25, 0x63, 0xeb, 38],
-                row_sel_border: [0xff, 0x94, 0xd0, 118],
                 toggle_on_start: pink,
-                toggle_on_end: amber,
-                toggle_off_bg: [0x26, 0x1c, 0x52, 220],
                 toggle_thumb: [0xff, 0xff, 0xff],
                 slider_track: [0x2a, 0x1e, 0x58, 230],
                 slider_fill_start: pink,
-                slider_fill_end: amber,
-                keycap_bg: [0x24, 0x19, 0x4e, 215],
-                keycap_border: [0xb4, 0xd6, 0xff, 64],
                 shadow_rgb: [0x02, 0x05, 0x12],
                 shadow_alpha: 0.62,
                 metric: sky,
@@ -415,7 +363,6 @@ impl GlassTheme {
         }
 
         if is_light {
-            let accent_fg = [0xfd, 0xfd, 0xfc];
             let warm = p.warn;
             let cool = p.ok;
             return Self {
@@ -423,25 +370,11 @@ impl GlassTheme {
                 is_light: true,
                 shell_top: rgba(p.bg_elevated, 232),
                 shell_bottom: rgba(p.bg, 238),
-                header_top: rgba(p.bg_elevated, 150),
-                header_bottom: rgba(p.surface, 130),
-                footer_bg: rgba(p.surface, 140),
-                card_top: rgba(p.bg_elevated, 218),
-                card_bottom: rgba(p.surface, 200),
-                card_nested: rgba(p.surface, 225),
-                pill_rail_bg: rgba(p.surface_hover, 225),
-                pill_bg: rgba(p.bg_elevated, 230),
                 border_outer: rgba(p.border_strong, 145),
-                border_card: rgba(p.border_strong, 96),
-                border_focus: rgba(p.accent, 175),
-                top_sheen: [0xff, 0xff, 0xff, 160],
                 divider: rgba(p.border_strong, 72),
                 accent_primary: p.accent,
                 accent_warm: warm,
                 accent_cool: cool,
-                active_tab_start: p.accent,
-                active_tab_end: blend(p.accent, p.border_strong, 0.25),
-                active_tab_fg: accent_fg,
                 horizon_stops: [
                     (0.00, rgba(p.border_strong, 160)),
                     (0.25, rgba(p.fg_muted, 200)),
@@ -449,23 +382,10 @@ impl GlassTheme {
                     (0.75, rgba(p.fg_muted, 200)),
                     (1.00, rgba(p.border_strong, 160)),
                 ],
-                glow_tl: rgba(p.accent, 12),
-                glow_tr: rgba(p.warn, 12),
-                glow_br: rgba(p.ok, 10),
-                row_alt: rgba(p.surface, 90),
-                row_hover: rgba(p.surface_hover, 170),
-                row_sel_left: rgba(p.accent, 28),
-                row_sel_right: rgba(p.accent, 14),
-                row_sel_border: rgba(p.accent, 120),
                 toggle_on_start: p.accent,
-                toggle_on_end: blend(p.accent, p.ok, 0.35),
-                toggle_off_bg: rgba(p.surface_hover, 235),
                 toggle_thumb: [0xff, 0xff, 0xff],
                 slider_track: rgba(p.border, 240),
                 slider_fill_start: p.accent,
-                slider_fill_end: blend(p.accent, p.ok, 0.30),
-                keycap_bg: rgba(p.bg_elevated, 245),
-                keycap_border: rgba(p.border_strong, 140),
                 shadow_rgb: [0x14, 0x14, 0x14],
                 shadow_alpha: 0.34,
                 metric: [0x25, 0x63, 0xeb],
@@ -475,60 +395,43 @@ impl GlassTheme {
             };
         }
 
-        // Dark custom / non-Sunset presets (Ember, Obsidian, Zinc, Ink, custom overrides).
-        let active_fg = if luma(p.accent) > 155.0 { p.bg } else { [0xff, 0xff, 0xff] };
-        let accent_end = blend(p.accent, p.warn, 0.35);
+        // Dark presets (Liquor, Ember, Obsidian, Zinc, Ink) and custom overrides.
+        let is_liquor = p.name == "LIQUOR";
         Self {
             palette: p,
             is_light: false,
-            shell_top: rgba(p.bg_elevated, 216),
-            shell_bottom: rgba(p.bg, 224),
-            header_top: rgba(p.bg, 120),
-            header_bottom: rgba(p.bg_elevated, 96),
-            footer_bg: rgba(p.bg, 110),
-            card_top: rgba(p.bg_elevated, 198),
-            card_bottom: rgba(p.bg, 214),
-            card_nested: rgba(p.surface, 196),
-            pill_rail_bg: rgba(p.bg, 214),
-            pill_bg: rgba(p.surface, 198),
+            shell_top: rgba(p.bg_elevated, 250),
+            shell_bottom: rgba(p.bg, 250),
             border_outer: rgba(p.border_strong, 125),
-            border_card: rgba(p.border_strong, 88),
-            border_focus: rgba(p.accent, 155),
-            top_sheen: rgba(p.fg, 36),
             divider: rgba(p.border_strong, 68),
             accent_primary: p.accent,
             accent_warm: p.warn,
             accent_cool: p.ok,
-            active_tab_start: p.accent,
-            active_tab_end: accent_end,
-            active_tab_fg: active_fg,
-            horizon_stops: [
-                (0.00, rgba(p.border_strong, 190)),
-                (0.28, rgba(p.accent, 235)),
-                (0.50, rgba(p.fg, 240)),
-                (0.76, rgba(p.accent, 235)),
-                (1.00, rgba(p.warn, 210)),
-            ],
-            glow_tl: rgba(p.accent, 26),
-            glow_tr: rgba(p.warn, 16),
-            glow_br: rgba(p.border_strong, 24),
-            row_alt: rgba(p.surface, 56),
-            row_hover: rgba(p.surface_hover, 130),
-            row_sel_left: rgba(p.accent, 48),
-            row_sel_right: rgba(p.surface_hover, 110),
-            row_sel_border: rgba(p.accent, 128),
+            horizon_stops: if is_liquor {
+                // The logo's gradient.
+                [
+                    (0.00, [0xd7, 0xcb, 0x00, 255]),
+                    (0.25, [0xca, 0xcf, 0x02, 255]),
+                    (0.50, [0xbd, 0xd3, 0x04, 255]),
+                    (0.75, [0xb1, 0xd6, 0x05, 255]),
+                    (1.00, [0xa5, 0xda, 0x07, 255]),
+                ]
+            } else {
+                [
+                    (0.00, rgba(p.border_strong, 190)),
+                    (0.28, rgba(p.accent, 235)),
+                    (0.50, rgba(p.fg, 240)),
+                    (0.76, rgba(p.accent, 235)),
+                    (1.00, rgba(p.warn, 210)),
+                ]
+            },
             toggle_on_start: p.accent,
-            toggle_on_end: accent_end,
-            toggle_off_bg: rgba(p.surface, 230),
-            toggle_thumb: if luma(p.accent) > 200.0 { p.bg } else { [0xff, 0xff, 0xff] },
+            toggle_thumb: if luma(p.accent) > 170.0 { p.bg } else { [0xff, 0xff, 0xff] },
             slider_track: rgba(p.surface_hover, 230),
             slider_fill_start: p.accent,
-            slider_fill_end: accent_end,
-            keycap_bg: rgba(p.surface, 224),
-            keycap_border: rgba(p.border_strong, 120),
             shadow_rgb: [0x00, 0x00, 0x00],
             shadow_alpha: 0.60,
-            metric: [0x60, 0xa5, 0xfa],
+            metric: if is_liquor { p.accent } else { [0x60, 0xa5, 0xfa] },
             meter_track: rgba(p.surface_hover, 210),
             shell_vice: None,
             graph_stops: None,
@@ -543,7 +446,7 @@ pub(crate) fn palette() -> &'static OverlayPalette {
             .ok()
             .filter(|s| !s.trim().is_empty())
             .map(|s| OverlayPalette::parse(&s))
-            .unwrap_or(OverlayPalette::SUNSET)
+            .unwrap_or(OverlayPalette::LIQUOR)
     })
 }
 

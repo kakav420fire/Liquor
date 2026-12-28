@@ -414,30 +414,9 @@ fn mfg_menu_marked_seen(text: &str) -> Option<String> {
 fn overlay_theme_env(theme: &config::Theme) -> String {
     let mut parts = Vec::with_capacity(16 + theme.colors.len());
     if theme.preset == "sunset" {
-        // Name the preset itself: the overlay only paints its Sunset/Vice
-        // surfaces when the palette is SUNSET. The explicit colours below keep
-        // runtimes that predate the preset on the same palette.
-        parts.push("sunset".to_owned());
-        for (key, value) in [
-            ("bg", "#07142b"),
-            ("bg-elevated", "#0b1d3d"),
-            ("surface", "#112954"),
-            ("surface-hover", "#17376e"),
-            ("border", "#1e3e78"),
-            ("border-strong", "#3968b8"),
-            ("fg", "#f3f7ff"),
-            ("fg-muted", "#a9c2e8"),
-            ("fg-subtle", "#6d8cc0"),
-            ("accent", "#ff74be"),
-            ("accent-fg", "#07142b"),
-            ("ok", "#5eead4"),
-            ("warn", "#fbbf24"),
-            ("danger", "#fb7185"),
-        ] {
-            if !theme.colors.contains_key(key) {
-                parts.push(format!("{key}={value}"));
-            }
-        }
+        // "sunset" is what every saved config holds from before the redesign;
+        // the overlays' own Liquor look is the default now.
+        parts.push("liquor".to_owned());
     } else {
         parts.push(theme.preset.clone());
     }
@@ -1878,10 +1857,8 @@ mod tests {
     }
 
     #[test]
-    fn sunset_theme_reaches_the_overlay_as_the_sunset_preset() {
-        let env = overlay_theme_env(&config::Theme::default());
-        assert!(env.starts_with("sunset;"), "{env}");
-        assert!(env.contains("bg=#07142b") && env.contains("accent=#ff74be"), "{env}");
+    fn the_default_theme_reaches_the_overlay_as_the_liquor_preset() {
+        assert_eq!(overlay_theme_env(&config::Theme::default()), "liquor");
     }
 
     #[test]

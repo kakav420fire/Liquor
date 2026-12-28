@@ -4,37 +4,23 @@
 //! Draws premultiplied RGBA surfaces using analytical signed-distance-field
 //! (SDF) primitives (rounded rectangles, multi-stop gradients, radial ambient
 //! glass glows, top-lit specular glass borders, pill switches, tactile sliders,
-//! vector chevrons, and the geometric Liquor emblem) paired with 4×
-//! supersampled Windows GDI TrueType text (`Segoe UI`, `Bahnschrift SemiBold`,
-//! `Consolas`) and a deterministic Scale2x bitmap fallback when GDI is not
+//! vector chevrons) paired with 4×
+//! supersampled Windows GDI TrueType text (`Segoe UI`) and a deterministic Scale2x bitmap fallback when GDI is not
 //! available.
 
 use super::font;
-use super::theme::{GlassTheme, blend};
+use super::theme::{GlassTheme, blend, rgba};
 
-/// Below this size the wide display face crowds small live numbers, so they
-/// use the body numeric face (still with tabular digits).
-const SIGN_NUMERIC_MIN_PX: f32 = 20.0;
 /// The display face is very wide; set it a little smaller so headings and
 /// tabs keep the width the layout was made for.
 const SIGN_SIZE_BOOST: f32 = 0.86;
 
-/// Headings and tags use the display face, always in capitals. Body text and
-/// numbers keep their case.
+/// Trophy headings use the display face, always in capitals.
 fn signage(style: FontStyle, size_px: f32, text: &str) -> (FontStyle, f32, std::borrow::Cow<'_, str>) {
-    match style {
-        FontStyle::Display | FontStyle::UiBold => {
-            let text = if text.chars().any(char::is_lowercase) {
-                std::borrow::Cow::Owned(text.to_uppercase())
-            } else {
-                std::borrow::Cow::Borrowed(text)
-            };
-            (style, size_px * SIGN_SIZE_BOOST, text)
-        }
-        FontStyle::Numeric if size_px < SIGN_NUMERIC_MIN_PX => {
-            (FontStyle::NumericBody, size_px, std::borrow::Cow::Borrowed(text))
-        }
-        _ => (style, size_px, std::borrow::Cow::Borrowed(text)),
+    if style == FontStyle::Display {
+        (style, size_px * SIGN_SIZE_BOOST, std::borrow::Cow::Owned(text.to_uppercase()))
+    } else {
+        (style, size_px, std::borrow::Cow::Borrowed(text))
     }
 }
 
@@ -104,13 +90,8 @@ pub(crate) enum FontStyle {
     UiSemi,
     /// Bold UI sans for active pill tabs and strong emphasis.
     UiBold,
-    /// Condensed semibold with tabular numerals for live FPS / ms / VRAM pills.
+    /// Semibold with tabular digits, for live numbers.
     Numeric,
-    /// Monospace for keycap hints and binding badges.
-    Mono,
-    /// Small live numbers: body face with tabular digits (chosen by
-    /// `signage` for `Numeric` below `SIGN_NUMERIC_MIN_PX`).
-    NumericBody,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -478,42 +459,6 @@ impl Canvas {
         }
     }
 
-    /// Antialiased rounded rectangle with 135-degree diagonal gradient (`--album-grad`).
-    #[allow(dead_code)]
-    pub(crate) fn fill_rounded_rect_grad_diag(
-        &mut self,
-        rect: Rect,
-        radius: f32,
-        start: [u8; 4],
-        end: [u8; 4],
-    ) {
-        if rect.w <= 0.0 || rect.h <= 0.0 || (start[3] == 0 && end[3] == 0) {
-            return;
-        }
-        let Some((x0, y0, x1, y1)) = self.pixel_bounds(rect, 1.0) else {
-            return;
-        };
-        let inv_w = 1.0 / rect.w.max(1.0);
-        let inv_h = 1.0 / rect.h.max(1.0);
-        for y in y0..y1 {
-            let py = y as f32 + 0.5;
-            let ty = ((py - rect.y) * inv_h).clamp(0.0, 1.0);
-            for x in x0..x1 {
-                let px = x as f32 + 0.5;
-                let cov = (0.5 - sdf_rounded_rect(px, py, rect, radius)).clamp(0.0, 1.0);
-                if cov <= 0.0 {
-                    continue;
-                }
-                let tx = ((px - rect.x) * inv_w).clamp(0.0, 1.0);
-                let t = (tx * 0.72 + ty * 0.28).clamp(0.0, 1.0);
-                let c = lerp_rgba(start, end, t);
-                if c[3] > 0 {
-                    self.blend_pixel(x, y, [c[0], c[1], c[2]], (f32::from(c[3]) / 255.0) * cov);
-                }
-            }
-        }
-    }
-
     /// Multi-stop horizontal gradient clipped to a rounded rectangle (used for
     /// Liquor's signature top Sunset Horizon Beam).
     pub(crate) fn fill_rounded_rect_stops_h(
@@ -649,48 +594,6 @@ impl Canvas {
         let rgb = [color[0], color[1], color[2]];
         for y in y0..y1 {
             let py = y as f32 + 0.5;
-            for x in x0..x1 {
-                let px = x as f32 + 0.5;
-                let d = sdf_rounded_rect(px, py, rect, radius);
-                let cov = (half + 0.5 - d.abs()).clamp(0.0, 1.0);
-                if cov > 0.0 {
-                    self.blend_pixel(x, y, rgb, base_a * cov);
-                }
-            }
-        }
-    }
-
-    /// Realistic glassmorphism border: crisp 1px rim around all edges with an
-    /// elevated top specular sheen along the top curve and edge.
-    #[allow(dead_code)]
-    pub(crate) fn stroke_glass_rect(
-        &mut self,
-        rect: Rect,
-        radius: f32,
-        thickness: f32,
-        border: [u8; 4],
-        top_sheen: [u8; 4],
-    ) {
-        if rect.w <= 0.0 || rect.h <= 0.0 || thickness <= 0.0 {
-            return;
-        }
-        let half = thickness * 0.5;
-        let Some((x0, y0, x1, y1)) = self.pixel_bounds(rect, half + 1.0) else {
-            return;
-        };
-        let inv_h = 1.0 / rect.h.max(1.0);
-        for y in y0..y1 {
-            let py = y as f32 + 0.5;
-            let ty = ((py - rect.y) * inv_h).clamp(0.0, 1.0);
-            // Specular highlight is strongest across the top 16% of the card.
-            let sheen_t = (1.0 - ty / 0.16).clamp(0.0, 1.0);
-            let sheen_t = sheen_t * sheen_t;
-            let c = lerp_rgba(border, top_sheen, sheen_t);
-            if c[3] == 0 {
-                continue;
-            }
-            let base_a = f32::from(c[3]) / 255.0;
-            let rgb = [c[0], c[1], c[2]];
             for x in x0..x1 {
                 let px = x as f32 + 0.5;
                 let d = sdf_rounded_rect(px, py, rect, radius);
@@ -940,185 +843,36 @@ impl Canvas {
         }
     }
 
-    /// Original Liquor geometric sunset emblem (rounded square badge with
-    /// glowing sunset sun disc sliced by crisp horizon bands).
-    #[cfg(test)]
-    pub(crate) fn draw_liquor_emblem(&mut self, rect: Rect, theme: &GlassTheme) {
-        let r = rect.h * 0.28;
-        // Sunset diagonal gradient badge
-        self.fill_rounded_rect_grad_diag(
-            rect,
-            r,
-            [
-                theme.active_tab_start[0],
-                theme.active_tab_start[1],
-                theme.active_tab_start[2],
-                255,
-            ],
-            [
-                theme.active_tab_end[0],
-                theme.active_tab_end[1],
-                theme.active_tab_end[2],
-                255,
-            ],
-        );
-        self.stroke_glass_rect(
-            rect,
-            r,
-            1.0,
-            [255, 255, 255, 58],
-            [255, 255, 255, 130],
-        );
-        // Sun disc in upper-center of the badge
-        let cx = rect.x + rect.w * 0.5;
-        let cy = rect.y + rect.h * 0.48;
-        let sun_r = rect.h * 0.27;
-        // Clip sun disc to top half & draw stylized horizon bars below
-        self.push_clip(Rect::new(rect.x, rect.y, rect.w, rect.h * 0.57));
-        self.fill_circle(
-            cx,
-            cy,
-            sun_r,
-            [theme.accent_warm[0], theme.accent_warm[1], theme.accent_warm[2], 245],
-        );
-        self.fill_circle(cx, cy - sun_r * 0.22, sun_r * 0.62, [255, 255, 255, 165]);
-        self.pop_clip();
-
-        // Three crisp horizon shimmer bars beneath the sun
-        let bar_h = (rect.h * 0.065).max(1.2);
-        for (i, (y_frac, w_frac, alpha)) in [
-            (0.62f32, 0.58f32, 235u8),
-            (0.73, 0.44, 195),
-            (0.83, 0.28, 150),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let bw = rect.w * w_frac;
-            let bx = cx - bw * 0.5;
-            let by = rect.y + rect.h * y_frac;
-            let c = if i == 0 {
-                [255, 255, 255, alpha]
-            } else {
-                [theme.accent_warm[0], theme.accent_warm[1], theme.accent_warm[2], alpha]
-            };
-            self.fill_rounded_rect(Rect::new(bx, by, bw, bar_h), bar_h * 0.5, c);
-        }
-    }
-
-    /// Antialiased pill toggle switch (`on` / `off`).
-    pub(crate) fn draw_pill_switch(
-        &mut self,
-        rect: Rect,
-        on: bool,
-        focused: bool,
-        theme: &GlassTheme,
-    ) {
+    /// Flat toggle switch (`on` / `off`).
+    pub(crate) fn draw_pill_switch(&mut self, rect: Rect, on: bool, focused: bool, theme: &GlassTheme) {
+        let p = &theme.palette;
         let r = rect.h * 0.5;
         if on {
-            self.fill_rounded_rect_grad_h(
-                rect,
-                r,
-                [
-                    theme.toggle_on_start[0],
-                    theme.toggle_on_start[1],
-                    theme.toggle_on_start[2],
-                    245,
-                ],
-                [
-                    theme.toggle_on_end[0],
-                    theme.toggle_on_end[1],
-                    theme.toggle_on_end[2],
-                    245,
-                ],
-            );
-            let border = if focused { [255, 255, 255, 170] } else { [255, 255, 255, 80] };
-            self.stroke_rounded_rect(rect, r, 1.0, border);
+            self.fill_rounded_rect(rect, r, rgba(theme.toggle_on_start, 255));
         } else {
-            self.fill_rounded_rect(rect, r, theme.toggle_off_bg);
-            let border = if focused { theme.border_focus } else { theme.border_card };
-            self.stroke_rounded_rect(rect, r, 1.0, border);
+            self.fill_rounded_rect(rect, r, rgba(p.surface, 255));
+            let line = if focused { p.fg_muted } else { p.border_strong };
+            self.stroke_rounded_rect(rect, r, 1.0, rgba(line, 255));
         }
-        let pad = (rect.h * 0.14).max(2.0);
-        let knob_r = (rect.h * 0.5 - pad).max(2.0);
-        let knob_x = if on {
-            rect.right() - pad - knob_r
-        } else {
-            rect.x + pad + knob_r
-        };
-        let knob_y = rect.center_y();
-        // Soft shadow behind thumb
-        self.fill_circle(knob_x, knob_y + 1.0, knob_r + 0.8, [0, 0, 0, 68]);
-        let thumb_rgb = if on {
-            theme.toggle_thumb
-        } else {
-            blend(theme.palette.fg_muted, theme.palette.fg, if focused { 0.7 } else { 0.35 })
-        };
-        self.fill_circle(knob_x, knob_y, knob_r, [thumb_rgb[0], thumb_rgb[1], thumb_rgb[2], 255]);
+        let pad = (rect.h * 0.18).max(2.0);
+        let knob_r = (r - pad).max(2.0);
+        let knob_x = if on { rect.right() - pad - knob_r } else { rect.x + pad + knob_r };
+        let knob = if on { theme.toggle_thumb } else { p.fg_muted };
+        self.fill_circle(knob_x, rect.center_y(), knob_r, rgba(knob, 255));
     }
 
-    /// Tactile rounded slider track with gradient progress fill and glowing thumb.
-    pub(crate) fn draw_slider(
-        &mut self,
-        track: Rect,
-        fraction: f32,
-        focused: bool,
-        theme: &GlassTheme,
-    ) {
+    /// Flat slider: a thin track, its filled part and a plain round thumb.
+    pub(crate) fn draw_slider(&mut self, track: Rect, fraction: f32, focused: bool, theme: &GlassTheme) {
         let frac = fraction.clamp(0.0, 1.0);
         let r = track.h * 0.5;
-        // Recessed track
         self.fill_rounded_rect(track, r, theme.slider_track);
-        // Active gradient fill
-        let fill_w = (track.w * frac).max(if frac > 0.0 { track.h } else { 0.0 });
+        let fill_w = track.w * frac;
         if fill_w > 0.5 {
-            self.fill_rounded_rect_grad_h(
-                Rect::new(track.x, track.y, fill_w.min(track.w), track.h),
-                r,
-                [
-                    theme.slider_fill_start[0],
-                    theme.slider_fill_start[1],
-                    theme.slider_fill_start[2],
-                    255,
-                ],
-                [
-                    theme.slider_fill_end[0],
-                    theme.slider_fill_end[1],
-                    theme.slider_fill_end[2],
-                    255,
-                ],
-            );
+            let fill = Rect::new(track.x, track.y, fill_w.max(track.h).min(track.w), track.h);
+            self.fill_rounded_rect(fill, r, rgba(theme.slider_fill_start, 255));
         }
-        // Thumb
-        let tx = track.x + track.w * frac;
-        let ty = track.center_y();
-        let thumb_r = (track.h * 1.15).max(5.5);
-        if focused {
-            self.fill_circle(
-                tx,
-                ty,
-                thumb_r * 1.65,
-                [
-                    theme.accent_primary[0],
-                    theme.accent_primary[1],
-                    theme.accent_primary[2],
-                    76,
-                ],
-            );
-        }
-        self.fill_circle(tx, ty + 1.0, thumb_r + 0.8, [0, 0, 0, 90]);
-        self.fill_circle(tx, ty, thumb_r, [255, 255, 255, 255]);
-        let ring = if focused {
-            [
-                theme.accent_primary[0],
-                theme.accent_primary[1],
-                theme.accent_primary[2],
-                240,
-            ]
-        } else {
-            theme.border_focus
-        };
-        self.stroke_circle(tx, ty, thumb_r - 0.5, 1.5, ring);
+        let thumb_r = (track.h * if focused { 1.6 } else { 1.35 }).max(5.0);
+        self.fill_circle(track.x + track.w * frac, track.center_y(), thumb_r, rgba(theme.palette.fg, 255));
     }
 
     /// Compact inline progress bar (used for VRAM utilization meter).
@@ -1259,7 +1013,6 @@ impl Canvas {
         moderate_rgb: [u8; 3],
         warn_rgb: [u8; 3],
         danger_rgb: [u8; 3],
-        neon: Option<&[(f32, [u8; 4])]>,
     ) {
         if rect.w <= 4.0 || rect.h <= 4.0 || top_ms <= 0.0 {
             return;
@@ -1335,15 +1088,7 @@ impl Canvas {
             .map(|(i, &ms)| {
                 let x = first_x + i as f32 * step_x;
                 let y = ms_to_y(ms);
-                let mut rgb = classify_rgb(ms);
-                // Neon line: steady frames follow the gradient across the
-                // plot; hitches keep their warning colour.
-                if let Some(stops) = neon
-                    && rgb == smooth_rgb
-                {
-                    let c = sample_stops(stops, ((x - plot_x) / plot_w).clamp(0.0, 1.0));
-                    rgb = [c[0], c[1], c[2]];
-                }
+                let rgb = classify_rgb(ms);
                 (x, y, rgb)
             })
             .collect();
@@ -1380,7 +1125,7 @@ impl Canvas {
                 }
 
                 // Translucent vertical gradient area fill underneath the curve.
-                if neon.is_none() && in_fill_x && py >= curve_y && py <= rect.bottom() {
+                if in_fill_x && py >= curve_y && py <= rect.bottom() {
                     let depth = ((py - curve_y) / fill_span).clamp(0.0, 1.0);
                     let area_a = (0.34 * (1.0 - depth).powf(1.35) + 0.03) * clip_cov;
                     if area_a > 0.002 {
@@ -1401,14 +1146,6 @@ impl Canvas {
                     }
                 }
                 let line_cov = (half_stroke + 0.5 - min_d).clamp(0.0, 1.0);
-                if neon.is_some() {
-                    // Soft glow around the neon line.
-                    let glow_r = half_stroke + 3.5;
-                    if min_d < glow_r && line_cov < 1.0 {
-                        let g = 1.0 - (min_d / glow_r).clamp(0.0, 1.0);
-                        self.blend_pixel(x, y, stroke_rgb, 0.30 * g * g * clip_cov);
-                    }
-                }
                 if line_cov > 0.0 {
                     // Bright crisp core stroke.
                     let bright = blend(stroke_rgb, [255, 255, 255], 0.16);
@@ -1769,15 +1506,11 @@ mod text_engine {
         }
 
         /// Liquor's own display face, private to this process: Unbounded
-        /// for headings, tags and the big numbers (SIL OFL 1.1, see
-        /// `overlay/fonts`). Body text stays in Segoe UI.
+        /// for the trophy notices (SIL OFL 1.1, see `overlay/fonts`).
+        /// Everything else is in Segoe UI, as in the launcher.
         const SIGN_HEAVY: &str = "Unbounded ExtraBold";
-        const SIGN: &str = "Unbounded SemiBold";
 
-        static EMBEDDED_FONTS: [&[u8]; 2] = [
-            include_bytes!("fonts/Unbounded-ExtraBold.ttf"),
-            include_bytes!("fonts/Unbounded-SemiBold.ttf"),
-        ];
+        static EMBEDDED_FONTS: [&[u8]; 1] = [include_bytes!("fonts/Unbounded-ExtraBold.ttf")];
 
         fn register_embedded_fonts() {
             static ONCE: std::sync::Once = std::sync::Once::new();
@@ -1806,7 +1539,6 @@ mod text_engine {
         const CLIP_DEFAULT_PRECIS: u32 = 0;
         const ANTIALIASED_QUALITY: u32 = 4;
         const VARIABLE_SWISS: u32 = 2 | (2 << 4);
-        const FIXED_MODERN: u32 = 1 | (3 << 4);
 
         thread_local! {
             static ENGINE: RefCell<Option<GdiEngine>> = const { RefCell::new(None) };
@@ -1815,7 +1547,6 @@ mod text_engine {
         struct FontSpec {
             face_name: &'static str,
             weight: i32,
-            fixed: bool,
             tabular_digits: bool,
             y_bias_ratio: f32,
         }
@@ -1949,7 +1680,6 @@ mod text_engine {
                                 FontSpec {
                                     face_name: SIGN_HEAVY,
                                     weight: 800,
-                                    fixed: false,
                                     tabular_digits: false,
                                     y_bias_ratio: -0.02,
                                 }
@@ -1957,7 +1687,6 @@ mod text_engine {
                                 FontSpec {
                                     face_name: "Bahnschrift SemiBold",
                                     weight: 600,
-                                    fixed: false,
                                     tabular_digits: false,
                                     y_bias_ratio: -0.02,
                                 }
@@ -1965,7 +1694,6 @@ mod text_engine {
                                 FontSpec {
                                     face_name: "Segoe UI",
                                     weight: 700,
-                                    fixed: false,
                                     tabular_digits: false,
                                     y_bias_ratio: 0.0,
                                 }
@@ -1974,7 +1702,6 @@ mod text_engine {
                         FontStyle::Ui => FontSpec {
                             face_name: "Segoe UI",
                             weight: 400,
-                            fixed: false,
                             tabular_digits: false,
                             y_bias_ratio: 0.0,
                         },
@@ -1983,7 +1710,6 @@ mod text_engine {
                                 FontSpec {
                                     face_name: "Segoe UI Semibold",
                                     weight: 600,
-                                    fixed: false,
                                     tabular_digits: false,
                                     y_bias_ratio: 0.0,
                                 }
@@ -1991,76 +1717,24 @@ mod text_engine {
                                 FontSpec {
                                     face_name: "Segoe UI",
                                     weight: 600,
-                                    fixed: false,
                                     tabular_digits: false,
                                     y_bias_ratio: 0.0,
                                 }
                             }
                         }
-                        FontStyle::UiBold => {
-                            let sign = self.probe_face(SIGN_HEAVY, 800);
-                            FontSpec {
-                                face_name: if sign { SIGN_HEAVY } else { "Segoe UI" },
-                                weight: if sign { 800 } else { 700 },
-                                fixed: false,
-                                tabular_digits: false,
-                                y_bias_ratio: 0.0,
-                            }
-                        }
+                        FontStyle::UiBold => FontSpec {
+                            face_name: "Segoe UI",
+                            weight: 700,
+                            tabular_digits: false,
+                            y_bias_ratio: 0.0,
+                        },
                         FontStyle::Numeric => {
-                            if self.probe_face(SIGN, 600) {
-                                FontSpec {
-                                    face_name: SIGN,
-                                    weight: 600,
-                                    fixed: false,
-                                    tabular_digits: true,
-                                    y_bias_ratio: -0.02,
-                                }
-                            } else if self.probe_face("Bahnschrift SemiBold", 600) {
-                                FontSpec {
-                                    face_name: "Bahnschrift SemiBold",
-                                    weight: 600,
-                                    fixed: false,
-                                    tabular_digits: true,
-                                    y_bias_ratio: -0.02,
-                                }
-                            } else {
-                                FontSpec {
-                                    face_name: "Segoe UI",
-                                    weight: 600,
-                                    fixed: false,
-                                    tabular_digits: true,
-                                    y_bias_ratio: 0.0,
-                                }
-                            }
-                        }
-                        FontStyle::NumericBody => {
-                            let bahn = self.probe_face("Bahnschrift SemiBold", 600);
+                            let semi = self.probe_face("Segoe UI Semibold", 600);
                             FontSpec {
-                                face_name: if bahn { "Bahnschrift SemiBold" } else { "Segoe UI" },
+                                face_name: if semi { "Segoe UI Semibold" } else { "Segoe UI" },
                                 weight: 600,
-                                fixed: false,
                                 tabular_digits: true,
-                                y_bias_ratio: if bahn { -0.02 } else { 0.0 },
-                            }
-                        }
-                        FontStyle::Mono => {
-                            if self.probe_face("Consolas", 600) {
-                                FontSpec {
-                                    face_name: "Consolas",
-                                    weight: 600,
-                                    fixed: true,
-                                    tabular_digits: false,
-                                    y_bias_ratio: -0.01,
-                                }
-                            } else {
-                                FontSpec {
-                                    face_name: "Segoe UI",
-                                    weight: 600,
-                                    fixed: false,
-                                    tabular_digits: false,
-                                    y_bias_ratio: 0.0,
-                                }
+                                y_bias_ratio: 0.0,
                             }
                         }
                     };
@@ -2070,9 +1744,9 @@ mod text_engine {
             }
 
             fn select_font(&mut self, style: FontStyle, pixel_height: u32) -> (bool, f32) {
-                let (face_name, weight, fixed, tabular_digits, y_bias_ratio) = {
+                let (face_name, weight, tabular_digits, y_bias_ratio) = {
                     let s = self.spec(style);
-                    (s.face_name, s.weight, s.fixed, s.tabular_digits, s.y_bias_ratio)
+                    (s.face_name, s.weight, s.tabular_digits, s.y_bias_ratio)
                 };
                 let key = (style, pixel_height.max(1));
                 let font = *self.fonts.entry(key).or_insert_with(|| {
@@ -2091,7 +1765,7 @@ mod text_engine {
                             OUT_TT_PRECIS,
                             CLIP_DEFAULT_PRECIS,
                             ANTIALIASED_QUALITY,
-                            if fixed { FIXED_MODERN } else { VARIABLE_SWISS },
+                            VARIABLE_SWISS,
                             wide.as_ptr(),
                         )
                     }

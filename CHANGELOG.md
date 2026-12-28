@@ -4,6 +4,7 @@
 
 - Based on Tequila v0.7.2. The entries below are Tequila's own history.
 - New minimal launcher with Play, Settings and Runtimes pages.
+- F9 and F10 in the game have the launcher's plain look and the Liquor logo.
 
 ## v0.7.2 (2026-12-26) — Trophies, fixes for the native version, mods and Series S
 
