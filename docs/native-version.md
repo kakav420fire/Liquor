@@ -10,7 +10,8 @@ The launcher starts Classic unless you choose otherwise. Both use the same saves
 
 ## Choosing it
 
-Launcher: Play page, or Settings > Game & Paths, **Experimental: Native PC renderer** (off by default).
+Off by default. The launcher has no switch for it yet: close the launcher and set `engine` under `launch` to
+`"native"` in `launcher-config.json`.
 
 ## What you need
 

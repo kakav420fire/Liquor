@@ -44,9 +44,9 @@ Liquor includes an optional native PC renderer that transforms your existing gam
   1. **Shader Conversion:** Approximately 10 minutes on a fast processor.
   2. **Pipeline Generation:** A few minutes to 30 minutes, depending on your hardware.
 
-  The Play page displays preparation progress and estimated time remaining. You can select **Play Now** to launch immediately while the remaining preparation continues after you close the game.
+  The launcher's Logs page shows what it is doing.
 - **Pause or Cancel:** Preparation can be cancelled at any time. Completed work is preserved, allowing the process to resume later.
-- **After Updates:** Shaders are reconverted only when required by changes in Liquor. Selecting Play Now allows you to use previously generated shaders for that session.
+- **After Updates:** Shaders are reconverted only when required by changes in Liquor.
 - **Storage Requirements:** Approximately 7.5 GB of free space is required on the drive containing Liquor during initial setup. Around 1.5 GB remains permanently allocated, with up to an additional 3 GB required for pipeline caching.
 - **File Locations:** All native renderer files are stored in the `native` folder alongside `liquor.exe`. Nothing is written directly into the original game directory.
 - **Important:** `native/render.pack` and `native/liquor.exe` are generated using your own game installation and must not be redistributed.
