@@ -165,6 +165,11 @@ pub fn note_frame_cap(fps: Option<u32>) {
     FRAME_CAP.store(fps.unwrap_or(0), Ordering::Relaxed);
 }
 
+/// The cap last noted ([`note_frame_cap`]).
+pub fn frame_cap() -> Option<u32> {
+    Some(FRAME_CAP.load(Ordering::Relaxed)).filter(|&fps| fps > 0)
+}
+
 /// The title's frames that reached the host's present.
 static FRAMES: AtomicU64 = AtomicU64::new(0);
 
@@ -1184,7 +1189,7 @@ fn gather(fps: Option<f32>) -> AdvisorSample {
             .map(|left| if left < LOW_COMMIT { left.saturating_add(super::pagefile::growth()) } else { left }),
         compiling: waiting,
         startup: crate::pipeline::startup_active(),
-        cap: Some(FRAME_CAP.load(Ordering::Relaxed)).filter(|&c| c > 0),
+        cap: frame_cap(),
         neural_rendering: crate::dlss::nr::asked(),
         ray_reconstruction: crate::rr::ready() && crate::rr::switching(false),
         frame_generation: crate::dlssfg::generated_each() > 0 || crate::xefg::status().is_some(),

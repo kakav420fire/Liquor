@@ -770,10 +770,11 @@ impl Shader {
     /// A pixel program's quad mask variant, made on first use: its translation
     /// that begins by killing the pixels the draw's quad sample mask leaves out
     /// and is depth-tested after it runs
-    /// (`larp_shader::emit::translate_quad_masked`). None for other stages, for
-    /// a program that does not translate, and for one whose code is a
-    /// replacement's (a replacement has no variant): its draws with a quad
-    /// sample mask are drawn whole. Each is said once.
+    /// (`larp_shader::emit::translate_quad_masked`). None for other stages and
+    /// for a program that does not translate: its draws with a quad sample mask
+    /// are drawn whole, which is said once. A program with a replacement has the
+    /// variant of the console program's own translation, so vehicles and ground
+    /// cover fade with the mask as on the console; the replacement draws the rest.
     #[inline(always)]
     pub(crate) fn quad_translated(&self) -> Option<&Translated> {
         self.quad_translated_shared().map(Arc::as_ref)
@@ -793,15 +794,18 @@ impl Shader {
         timed(
             &self.quad,
             || {
-                if self.stage != "pixel" || self.translated()?.replaced {
-                    if self.stage == "pixel" {
-                        tracing::warn!(
-                            hash = %self.hash,
-                            "quad mask variant: none for a replaced pixel program, its draws with a quad sample \
-                             mask are drawn whole"
-                        );
-                    }
+                if self.stage != "pixel" {
                     return None;
+                }
+                if self.translated()?.replaced {
+                    // A replacement without the console program has nothing to translate.
+                    if self.container.is_empty() {
+                        return None;
+                    }
+                    tracing::info!(
+                        hash = %self.hash,
+                        "quad mask variant: of the console program, whose replacement has none"
+                    );
                 }
                 let zone = larp_tracy::zone!("shader translation (quad mask variant)", "{}", self.hash);
                 let mut done = translate(&self.container, true, false, None);

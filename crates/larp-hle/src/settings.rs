@@ -27,6 +27,7 @@
 //! the menu (`larp_game::settings::Setting::at_launch`).
 
 mod file;
+mod lod_load;
 mod menu;
 mod tex_upgrades;
 
@@ -391,6 +392,7 @@ fn env_value(s: &Setting, text: &str) -> Option<f64> {
         | Target::NeuralRendering
         | Target::NeuralRenderingScale
         | Target::RainFix
+        | Target::LodFloor
         | Target::PerfAlerts => None,
         Target::DrawScale => parse_scale_env(text, 0.20, 1.50),
         Target::CrowdDensity | Target::TrafficDensity => parse_scale_env(text, 0.0, 1.50),
@@ -461,6 +463,7 @@ fn ours(target: Target, value: Option<f64>) {
         Target::HdrPaperWhite => larp_gpu::hdr::ask_paper_white(value.map(|v| v as f32)),
         Target::CrowdDensity => crate::population::set_crowd(value.map(|v| v as f32)),
         Target::TrafficDensity => crate::population::set_traffic(value.map(|v| v as f32)),
+        Target::LodFloor => LOD_FLOOR.store((value.unwrap_or(0.0) as f32).to_bits(), Ordering::Relaxed),
         Target::RainFix => RAIN_FIX.store(value.map_or(0, |v| if v == 0.0 { 1 } else { 2 }), Ordering::Relaxed),
         Target::PanelScale => larp_gpu::overlay::ask_panel_scale((value.unwrap_or(1.0) * 100.0).round() as u32),
         Target::PanelOpacity => larp_gpu::overlay::ask_panel_opacity((value.unwrap_or(0.80) * 100.0).round() as u32),
@@ -504,6 +507,11 @@ fn ours_status(def: &Setting) -> String {
         Target::CrowdDensity => crate::population::crowd_status(),
         Target::TrafficDensity => crate::population::traffic_status(),
         Target::PerfAlerts => larp_gpu::overlay::advisor::status(),
+        Target::LodFloor => match (LOD_FLOOR.load(Ordering::Relaxed), LOD_SCALE_PUT.load(Ordering::Relaxed)) {
+            (0, _) => String::new(),
+            (_, 0) => "Needs an object detail distance or draw distance above it.".into(),
+            (_, put) => format!("Object detail distance now: {:.2}.", f32::from_bits(put)),
+        },
         Target::FirstPerson
         | Target::FirstPersonFov
         | Target::ScreenEffect(_)
@@ -997,6 +1005,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::PanelScale
             | Target::PanelOpacity
             | Target::RainFix
+            | Target::LodFloor
             | Target::PerfAlerts => None,
         }
     }
@@ -1043,6 +1052,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::PanelScale
             | Target::PanelOpacity
             | Target::RainFix
+            | Target::LodFloor
             | Target::PerfAlerts => {}
         }
     }
@@ -1382,6 +1392,26 @@ static LOD_SCALE: AtomicU32 = AtomicU32::new(0);
 /// The scale we last put there, and the title's own it stands for (`f32` bits; 0: none).
 static LOD_SCALE_PUT: AtomicU32 = AtomicU32::new(0);
 static LOD_SCALE_OWN: AtomicU32 = AtomicU32::new(0);
+/// The least the scale may fall to while frames miss the cap (`lod_floor`, `f32` bits; 0: off).
+static LOD_FLOOR: AtomicU32 = AtomicU32::new(0);
+/// How far it has eased off, and when the frame before was.
+static LOD_LOAD: std::sync::Mutex<(lod_load::Load, Option<std::time::Instant>)> =
+    std::sync::Mutex::new((lod_load::Load::new(), None));
+
+/// `want` (`f32` bits), or less while frames miss the cap and `lod_floor` allows it
+/// ([`lod_load`]). Once a frame.
+fn lod_scale_under_load(want: u32) -> u32 {
+    let floor = f32::from_bits(LOD_FLOOR.load(Ordering::Relaxed));
+    if want == 0 || floor <= 0.0 {
+        return want;
+    }
+    let mut guard = LOD_LOAD.lock().unwrap_or_else(|e| e.into_inner());
+    let (load, last) = &mut *guard;
+    let now = std::time::Instant::now();
+    let ms = last.replace(now).map_or(0.0, |at| now.duration_since(at).as_secs_f32() * 1000.0);
+    let budget = larp_gpu::overlay::advisor::frame_cap().map_or(0.0, |fps| 1000.0 / fps as f32);
+    load.frame(ms, budget, f32::from_bits(want), floor).to_bits()
+}
 
 /// The title's world level of detail scale is at `at`, a mapped `f32` of its
 /// image: [`hold_lod_scale`] may write it.
@@ -1419,7 +1449,7 @@ fn lod_scale_step(want: u32, now: u32, put: u32, own: u32) -> (Option<u32>, u32)
 /// before the title divides its distances by it. Held as larp-more-better v0.8.1
 /// does (GPL-3.0-or-later).
 fn hold_lod_scale() {
-    let want = LOD_SCALE.load(Ordering::Relaxed);
+    let want = lod_scale_under_load(LOD_SCALE.load(Ordering::Relaxed));
     let put = LOD_SCALE_PUT.load(Ordering::Relaxed);
     let at = LOD_SCALE_AT.load(Ordering::Acquire);
     if (want == 0 && put == 0) || at == 0 {

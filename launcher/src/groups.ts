@@ -16,7 +16,7 @@ const PLAYER: Group[] = [
   { id: 'world', title: 'World', sections: [
     { title: 'Camera', keys: ['first_person', 'first_person_fov'] },
     { title: 'Streets', keys: ['crowd_density', 'traffic_density'] },
-    { title: 'Detail', keys: ['texture_detail', 'draw_scale', 'rain_fix'] },
+    { title: 'Detail', keys: ['texture_detail', 'draw_scale', 'lod_floor', 'rain_fix'] },
   ] },
   { id: 'effects', title: 'Effects', sections: [
     { title: 'Motion blur', keys: ['motion_blur', 'motion_blur_limit', 'motion_blur_scale'] },

@@ -89,6 +89,9 @@ pub enum Target {
     /// Composite draw distance scale (`lod_scale`, `grass_lod`, and inverse
     /// `small_cull_threshold` for `< 100%`) applied dynamically to un-overridden fields.
     DrawScale,
+    /// The least the object detail distance may fall to while frames miss the
+    /// frame rate cap (`larp_hle::settings`): 0 never (default).
+    LodFloor,
     /// Live ambient & scenario pedestrian crowd density multiplier (`larp_hle::population`).
     CrowdDensity,
     /// Live road & parked vehicle traffic density multiplier (`larp_hle::population`).
@@ -134,6 +137,7 @@ impl Target {
             Target::HdrPaperWhite => Some("150"),
             Target::RainFix => Some("launcher"),
             Target::PerfAlerts => Some("auto"),
+            Target::LodFloor => Some("off"),
             Target::DrawScale | Target::CrowdDensity | Target::TrafficDensity | Target::PanelScale => Some("100%"),
             Target::PanelOpacity => Some("80%"),
         }
@@ -169,6 +173,7 @@ impl Target {
             | Target::PanelScale
             | Target::PanelOpacity
             | Target::RainFix
+            | Target::LodFloor
             | Target::PerfAlerts => false,
         }
     }
@@ -1020,6 +1025,16 @@ pub const SETTINGS: &[Setting] = &[
         choices: TitleChoices::Fixed(DRAW_SCALE),
         when: When::Now,
         env: Some("LARP_DRAW_SCALE"),
+    },
+    Setting {
+        key: "lod_floor",
+        page: Page::Picture,
+        label: "Object detail under load",
+        about: "When frames miss the frame rate cap, object detail distance may ease down to this, then comes back. Off: it never moves.",
+        target: Target::LodFloor,
+        choices: TitleChoices::Fixed(&[c("off", 0.0), c("0.75", 0.75), c("1", 1.0), c("1.25", 1.25), c("1.5", 1.5)]),
+        when: When::Now,
+        env: None,
     },
     Setting {
         key: "crowd_density",
