@@ -122,12 +122,18 @@ export interface Definition {
   launchOnly: boolean
 }
 
+export type Preset = 'pc-series-x' | 'pc-series-s' | 'console'
+
 export interface Bootstrap {
   appVersion: string
   config: Config
   configPath: string
   defaultLaunch: LaunchOptions
   definitions: Definition[]
+  /** The chosen preset; null until there is one. */
+  preset: Preset | null
+  /** The value each preset gives to every setting it covers. */
+  presets: Record<Preset, Values>
   notice: string | null
 }
 

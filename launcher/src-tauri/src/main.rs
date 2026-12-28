@@ -13,6 +13,7 @@ mod migrate;
 mod mods;
 mod native;
 mod pcsetup;
+mod preset;
 #[cfg(windows)]
 mod platform {
     pub(crate) mod windows;
@@ -70,6 +71,9 @@ struct Bootstrap {
     config_path: PathBuf,
     default_launch: LaunchOptions,
     definitions: Vec<settings::Definition>,
+    /// None until the player has chosen one.
+    preset: Option<String>,
+    presets: std::collections::BTreeMap<&'static str, Values>,
     notice: Option<String>,
 }
 
@@ -85,6 +89,8 @@ fn bootstrap(state: State<'_, Launcher>) -> Bootstrap {
         config_path: state.base.join("launcher-config.json"),
         default_launch: LaunchOptions::default(),
         definitions: settings::definitions(),
+        preset: preset::chosen(&state.base),
+        presets: preset::all(),
         notice,
     }
 }
@@ -197,6 +203,19 @@ fn apply_ps5_pro_preset(state: State<'_, Launcher>, data_dir: PathBuf) -> Reply<
 fn apply_console_preset(state: State<'_, Launcher>, data_dir: PathBuf, console: String) -> Reply<Values> {
     let _lock = state.settings_io.lock().unwrap();
     reply(config::data_dir(&data_dir).and_then(|dir| settings::apply_console_preset(&dir, &console)))
+}
+
+#[tauri::command(async)]
+fn apply_preset(state: State<'_, Launcher>, config: Config, preset: String) -> Reply<Values> {
+    let _operation = state
+        .operations
+        .try_lock()
+        .map_err(|_| "Another launcher operation is in progress".to_owned())?;
+    if state.runner.busy() {
+        return Err("Stop the game before you change the preset".into());
+    }
+    let _lock = state.settings_io.lock().unwrap();
+    reply(preset::apply(&state.base, config, &preset))
 }
 
 #[tauri::command(async)]
@@ -793,6 +812,7 @@ fn main() {
             has_settings_backup,
             apply_ps5_pro_preset,
             apply_console_preset,
+            apply_preset,
             restore_settings_backup,
             load_bindings,
             save_bindings,

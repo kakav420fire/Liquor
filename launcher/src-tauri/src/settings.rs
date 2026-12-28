@@ -402,17 +402,22 @@ fn without_native_quality(text: &str) -> String {
         .collect()
 }
 
+/// Every graphics option at the title's own.
+fn own_quality() -> Values {
+    SETTINGS
+        .iter()
+        .filter(|def| !def.ini_only() && !def.at_launch())
+        .filter(|def| def.page == Page::Untested || PICTURE_QUALITY.contains(&def.key))
+        .map(|def| (def.key.into(), DEFAULT.into()))
+        .collect()
+}
+
 /// Saves the current settings.ini to settings-old.ini, then sets the graphics options: each
 /// one the preset does not name goes back to the title's own, so none stays from another
 /// preset or card. Every other line of the file is the player's and is kept.
 fn apply_ps5_pro_preset_for(data_dir: &Path, gpu: Option<GpuPresetProfile>) -> Result<Values> {
     let own = load(data_dir)?;
-    let mut values: Values = SETTINGS
-        .iter()
-        .filter(|def| !def.ini_only() && !def.at_launch())
-        .filter(|def| def.page == Page::Untested || PICTURE_QUALITY.contains(&def.key))
-        .map(|def| (def.key.into(), DEFAULT.into()))
-        .collect();
+    let mut values = own_quality();
     values.extend(ps5_pro_values_for(gpu));
     values.retain(|key, _| !PLAYERS_OWN.contains(&key.as_str()) || !own.contains_key(key));
     backup_and_write(data_dir, |text| rewrite(&without_native_quality(text), &values))
@@ -489,6 +494,30 @@ pub fn apply_console_preset(data_dir: &Path, console: &str) -> Result<Values> {
     ensure!(matches!(console, "series-s" | "series-x"), "Choose a console");
     let values = console_values(console);
     backup_and_write(data_dir, |text| rewrite(&without_native_quality(text), &values))
+}
+
+/// [`console_values`] with every other graphics option at the title's own, the draw distances included:
+/// what a preset of the launcher (`preset.rs`) starts from.
+pub fn console_preset(console: &str) -> Values {
+    let mut values = own_quality();
+    values.extend(["draw_scale", "lod_floor"].map(|key| (key.into(), DEFAULT.into())));
+    values.extend(console_values(console));
+    values
+}
+
+/// Saves the current settings.ini to settings-old.ini, then sets `values`; the player's other lines stay.
+pub fn apply_preset(data_dir: &Path, values: &Values) -> Result<Values> {
+    backup_and_write(data_dir, |text| rewrite(&without_native_quality(text), values))
+}
+
+/// Keeps the settings.ini from before the first preset: settings-old.ini only has the one before the last.
+pub fn keep_first(data_dir: &Path) -> Result<()> {
+    let current = path(data_dir);
+    let kept = current.with_file_name("settings-before-presets.ini");
+    if !kept.exists() && current.exists() {
+        fs::copy(&current, &kept).with_context(|| format!("Writing {}", kept.display()))?;
+    }
+    Ok(())
 }
 
 /// Whether a card with `vram_bytes` of dedicated memory starts on Series X: from

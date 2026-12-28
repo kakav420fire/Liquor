@@ -9,7 +9,7 @@ import { groupsOf, type Group } from './groups'
 import { playIntro } from './intro'
 import { bottleMark, icon, wordmark } from './logo'
 import { applyTheme, rgb, savedTheme, themeOf, THEMES, threeStops, type LauncherTheme } from './themes'
-import type { Bootstrap, Config, Definition, Hardware, Interface, LogLine, Package, ProcessStatus, RuntimeProgress, SetupCheck, UpdateInfo, Values } from './types'
+import type { Bootstrap, Config, Definition, Hardware, Interface, LogLine, Package, Preset, ProcessStatus, RuntimeProgress, SetupCheck, UpdateInfo, Values } from './types'
 import './app.css'
 
 const PAGES = ['Play', 'Settings', 'Launcher', 'Runtimes', 'Logs'] as const
@@ -22,6 +22,12 @@ let group = 'display'
 let sizes: string[] = []
 let screen: Size | null = null
 let values: Values = {}
+let preset: Preset | null = null
+let presets: Bootstrap['presets']
+/** The preset question is on screen instead of a page. */
+let picking = false
+let applying = false
+let gpu: { name: string; vram: number } | null = null
 let packages: Package[] = []
 let version = ''
 let update = ''
@@ -119,11 +125,21 @@ const toggle = (attributes: string, on: boolean, label: string) =>
 const NAMES: Values = { dlss: 'DLSS', fsr: 'FSR', xess: 'XeSS', rcas: 'RCAS', cas: 'CAS' }
 const capital = (s: string) => NAMES[s] ?? s.charAt(0).toUpperCase() + s.slice(1)
 
+const PRESET_NAMES: Record<Preset, string> = {
+  'pc-series-x': 'PC, Series X config', 'pc-series-s': 'PC, Series S config', console: '1:1 console',
+}
+/** What a setting goes back to: the chosen preset's value, or the game's own ("default"). */
+const standard = (key: string) => (preset && presets[preset][key]) ?? 'default'
+const isChanged = (key: string) => (values[key] ?? 'default') !== standard(key)
+
 function setting(d: Definition): string {
   const value = values[d.key] ?? 'default'
-  const options: [string, string][] = [['default', 'Default'], ...d.choices.map((c): [string, string] => [c, capital(c)])]
-  return `<div class="row ${value === 'default' ? '' : 'changed'}" data-row="${esc(d.key)}">
-    <div><b>${esc(d.label)}</b><p>${esc(d.description)}</p>${d.defaultDetail ? `<p class="hint">Default: ${esc(d.defaultDetail)}</p>` : ''}</div>
+  const own = standard(d.key)
+  const name = (c: string) => (c === own ? `${capital(c)} (default)` : capital(c))
+  const options: [string, string][] = [['default', own === 'default' ? 'Default' : 'Game’s own'], ...d.choices.map((c): [string, string] => [c, name(c)])]
+  const hint = own === 'default' ? d.defaultDetail : `${capital(own)}, from your preset`
+  return `<div class="row ${isChanged(d.key) ? 'changed' : ''}" data-row="${esc(d.key)}">
+    <div><b>${esc(d.label)}</b><p>${esc(d.description)}</p>${hint ? `<p class="hint">Default: ${esc(hint)}</p>` : ''}</div>
     ${d.choices.length ? choice(`data-key="${esc(d.key)}"`, options, value, d.label) : `<input data-key="${esc(d.key)}" value="${esc(value)}" aria-label="${esc(d.label)}">`}</div>`
 }
 
@@ -163,14 +179,48 @@ function settingsList(): string {
 
 function tabs(): string {
   return groups.map(g => {
-    const changed = g.sections.flatMap(s => s.keys).filter(k => (values[k] ?? 'default') !== 'default').length
+    const changed = g.sections.flatMap(s => s.keys).filter(isChanged).length
     return `<button data-group="${g.id}" aria-pressed="${!filter.trim() && g.id === group}">${esc(g.title)}${
       changed ? `<span class="count" title="${changed} changed">${changed}</span>` : ''}</button>`
   }).join('')
 }
 
+/** How far the graphics are from the chosen preset. */
+function presetRow(): string {
+  const off = preset ? Object.keys(presets[preset]).filter(isChanged).length : 0
+  return `<div><b>Preset: ${preset ? PRESET_NAMES[preset] : 'none'}</b><p>${
+    off ? `${off} graphics ${off === 1 ? 'setting differs' : 'settings differ'} from it.` : 'Your graphics settings match it.'}</p></div>
+    <div class="actions">${off ? `<button data-preset="${preset}">Reset to preset</button>` : ''}<button data-act="presets">Change preset</button></div>`
+}
+
+const MIN_VRAM = 11 * 1024 ** 3 // a 12 GB card reports a little less
+
+/** Asked on the first start, and again from Settings. */
+function presetPage(): string {
+  const small = gpu && gpu.vram > 0 && gpu.vram < MIN_VRAM
+  const card = gpu && gpu.vram > 0 ? `${gpu.name}, ${Math.round(gpu.vram / 1024 ** 3)} GB` : ''
+  const pick = (id: Preset, text: string) => `<button class="primary" data-preset="${id}" ${applying ? 'disabled' : ''}>${text}</button>`
+  const mark = (id: Preset) => (preset === id ? '<span class="badge">Current</span>' : '')
+  return `<div class="title"><h1>${preset ? 'Change preset' : 'Choose your preset'}</h1>${preset ? '<button data-act="keep">Cancel</button>' : ''}</div>
+    <p class="lead">It sets your graphics, and its values become your defaults. You can change any setting afterwards.</p>
+    <div class="presets">
+      <section class="card preset">${icon('PC')}
+        <h2>PC</h2><p>Pick the console config to start from, then change it as you please.</p>
+        <div class="config"><div><b>Series X config</b>${mark('pc-series-x')}<p>Quality upscaling and the finest textures.</p></div>${pick('pc-series-x', 'Use Series X')}</div>
+        <div class="config"><div><b>Series S config</b>${mark('pc-series-s')}<p>Balanced upscaling. Lighter on the card.</p></div>${pick('pc-series-s', 'Use Series S')}</div>
+      </section>
+      <section class="card preset">${icon('Console')}
+        <h2>1:1 console${mark('console')}</h2><p>Series X config with object detail distance at 1.5. In heavy scenes it eases down to 1 to help your frame rate.</p>
+        <div class="config"><div><b class="needs">Requires a 12 GB VRAM card and good specs</b>${
+          card ? `<p class="${small ? 'short' : ''}">Your card: ${esc(card)}</p>` : ''}</div>${pick('console', 'Use 1:1 console')}</div>
+      </section>
+    </div>
+    <p class="note">This replaces your current graphics settings and keeps a backup of them. Your saves, key binds, theme, game folder and resolution stay as they are.</p>`
+}
+
 const settings = () => `<div class="title"><h1>Settings</h1>
     <input id="filter" type="search" placeholder="Search settings" aria-label="Search settings" value="${esc(filter)}"></div>
+  <section class="card"><div class="row" id="preset">${presetRow()}</div></section>
   <div class="tabs" id="tabs">${tabs()}</div><div id="settings">${settingsList()}</div>`
 
 function updateSettings(entering = false) {
@@ -178,6 +228,7 @@ function updateSettings(entering = false) {
   if (!bar || !list) return
   $('main')!.classList.remove('enter')
   list.classList.toggle('enter', entering)
+  $('#preset')!.innerHTML = presetRow()
   bar.innerHTML = tabs()
   list.innerHTML = settingsList()
 }
@@ -272,8 +323,10 @@ function render(entering = false) {
   const oldLog = $('#log')
   const logScroll = oldLog && !atEnd(oldLog) ? oldLog.scrollTop : null
   const scroll = entering ? 0 : main.scrollTop
-  main.className = `page-${page.toLowerCase()}`
-  main.innerHTML = DRAW[page]()
+  main.className = picking ? 'page-presets' : `page-${page.toLowerCase()}`
+  main.innerHTML = picking ? presetPage() : DRAW[page]()
+  // The first time, the pages wait for the answer
+  $('.rail')!.inert = picking && !preset
   if (entering) {
     void main.offsetWidth
     main.classList.add('enter')
@@ -382,8 +435,9 @@ function change(key: string, value: string) {
   if (text === 'default') delete values[key]
   else values[key] = text
   const row = document.querySelector(`[data-row="${CSS.escape(key)}"]`)
-  row?.classList.toggle('changed', text !== 'default')
+  row?.classList.toggle('changed', isChanged(key))
   row?.querySelectorAll<HTMLElement>('[data-value]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.value === text)))
+  $('#preset')!.innerHTML = presetRow()
   $('#tabs')!.innerHTML = tabs()
   save(async () => {
     const changes = { [key]: text }
@@ -483,8 +537,29 @@ async function runtime(act: 'install' | 'import', id: string | null) {
   }
 }
 
+/** Sets the graphics to those of a preset, which is remembered from then on. */
+async function usePreset(id: Preset) {
+  if (applying) return
+  const first = !preset
+  const asked = picking
+  applying = true
+  if (asked) render()
+  try {
+    await saving
+    values = await invoke<Values>('apply_preset', { config, preset: id })
+    config.launch.console = id === 'pc-series-s' ? 'series-s' : 'series-x'
+    preset = id
+    picking = false
+  } finally {
+    applying = false
+    render(asked && !picking)
+  }
+  say(first ? `${PRESET_NAMES[id]} is set. You can change it any time in Settings.` : `Your graphics settings now match ${PRESET_NAMES[id]}.`)
+}
+
 function go(next: Page) {
-  if (next === page) return
+  if (next === page && !picking) return
+  picking = false
   page = next
   say('')
   render(true)
@@ -494,7 +569,7 @@ function go(next: Page) {
 app.addEventListener('click', event => {
   const el = (event.target as HTMLElement).closest('button')
   if (!el) return
-  const { page: next, win, act, id, key, value, group: tab, display, interface: part, theme } = el.dataset
+  const { page: next, win, act, id, key, value, group: tab, display, interface: part, theme, preset: chosen } = el.dataset
   if (win) void getCurrentWindow()[win as 'minimize' | 'toggleMaximize' | 'close']()
   if (next) go(next as Page)
   if (tab) {
@@ -510,6 +585,12 @@ app.addEventListener('click', event => {
   if (theme) changeTheme(THEMES.find(t => t.id === theme)!, event.clientX || innerWidth / 2, event.clientY || innerHeight / 2)
   if (act === 'display') { group = 'display'; filter = ''; go('Settings') }
   if (act === 'dismiss') say('')
+  if (chosen) usePreset(chosen as Preset).catch(fail)
+  if (act === 'presets' || act === 'keep') {
+    picking = act === 'presets'
+    say('')
+    render(true)
+  }
   if (act === 'replay') void opening(Promise.resolve(), config.interface.intro === 'short' ? 'short' : 'full', () => render(true))
   if (act === 'shaders' || act === 'play' || act === 'both') {
     playAfter = act === 'both'
@@ -556,7 +637,8 @@ async function start() {
     if (next) run('play').catch(fail)
   })
   const boot = await invoke<Bootstrap>('bootstrap')
-  ;({ config, definitions } = boot)
+  ;({ config, definitions, preset, presets } = boot)
+  picking = !preset
   version = boot.appVersion
   groups = groupsOf(definitions)
   sizes = definitions.find(d => d.key === 'resolution')?.choices ?? []
@@ -569,7 +651,8 @@ async function start() {
     Promise.race([
       invoke<Hardware>('hardware_info').then(hw => {
         screen = hw.displayWidth && hw.displayHeight ? [hw.displayWidth, hw.displayHeight] : null
-        if ($('main') && (page === 'Play' || page === 'Settings') && !filter) render()
+        gpu = { name: hw.gpu ?? 'Unknown', vram: hw.vramBytes ?? 0 }
+        if ($('main') && (picking || page === 'Play' || page === 'Settings') && !filter) render()
       }),
       new Promise(done => setTimeout(done, 4000)),
     ]),
