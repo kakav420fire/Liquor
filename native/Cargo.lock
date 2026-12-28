@@ -158,7 +158,7 @@ dependencies = [
 
 [[package]]
 name = "larp-modman"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "larp-opus"
@@ -231,7 +231,7 @@ dependencies = [
 
 [[package]]
 name = "liquor-overlay"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "smallvec",
  "tracing",

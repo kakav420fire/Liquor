@@ -1,5 +1,12 @@
 # Changelog — Liquor
 
+## v0.1.1 (2026-12-28) — Presets and object detail
+
+- The launcher asks for a preset the first time it opens: PC (Series X or Series S config) or 1:1 console, which needs a card with 12 GB of video memory. **Change preset** in Settings changes it later.
+- The preset's values are the defaults in Settings: what differs from them is marked, and **Reset to preset** puts it back. The settings from before are backed up.
+- New option **Object detail under load** (Settings, World, and F10): object detail distance can ease off while frames miss the frame rate cap, then comes back.
+- Vehicles and ground cover drawn with a replaced shader are meant to fade in and out as on the console, instead of popping. Not confirmed in the game yet.
+
 ## v0.1.0 (2026-12-27) — First Liquor release
 
 - Based on Tequila v0.7.2. The entries below are Tequila's own history.

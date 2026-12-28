@@ -4,7 +4,7 @@
 
 **Base created with Liquor, modified engine off [Tequila](https://github.com/recompdev/tequila).** Liquor is a modified version of Tequila v0.7.2 by recompdev and contributors.
 
-**Liquor v0.1.0** is a compatibility layer focused on achieving 1:1 visual parity with console versions while delivering playable frame rates without relying on frame generation.
+**Liquor v0.1.1** is a compatibility layer focused on achieving 1:1 visual parity with console versions while delivering playable frame rates without relying on frame generation.
 
 > **GPU Support: NVIDIA RTX only.** AMD Radeon and Intel Arc GPUs are currently not supported.
 
