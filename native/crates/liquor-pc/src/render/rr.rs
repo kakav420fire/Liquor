@@ -80,7 +80,7 @@ pub(super) fn force_enabled() -> bool {
     *FORCED.get_or_init(|| std::env::var("LARP_RR_FORCE").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes")))
 }
 
-// Ememas07/liquor (GPL-3.0-or-later). A one-shot raw title patch must not outlive its denoiser.
+// Ememas07/tequila (GPL-3.0-or-later). A one-shot raw title patch must not outlive its denoiser.
 pub(super) fn enough_card_for_raw(room: u64, force: bool) -> bool {
     force || room == 0 || room >= NEEDS_CARD
 }

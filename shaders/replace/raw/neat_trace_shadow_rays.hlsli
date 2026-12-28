@@ -117,7 +117,7 @@ struct ShadowRaysHit
     uint cap;
 };
 
-// Vector loads and cached view shifts by ZerefDragnee1l (larpcity/larp #3765), via kakav420fire/liquor
+// Vector loads and cached view shifts by ZerefDragnee1l (larpcity/larp #3765), via recompdev/tequila
 // 94e3ef88. The four adaptive or reduced-rate callers also use Hoernchen's pre-branch ballots
 // (larpcity/larp #3958) so DXC cannot split the allocation mask across the two branch arms.
 // The candidate body (07c9 C 0x2450, J 0x4224): 0xFFFFFFFF commits the candidate, 0 rejects it. `kind` is the

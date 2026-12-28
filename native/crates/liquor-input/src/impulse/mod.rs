@@ -12,7 +12,7 @@
 //!
 //! `LARP_IMPULSE_TRIGGERS=0`: off. `LARP_IMPULSE_WHEELS=0`: slip guessed from the body's speed. `LARP_IMPULSE_GAIN` (0 to 2, 1): how strong.
 //! `LARP_IMPULSE_TEST=1`: the motors one after the other, over and over.
-//! Xbox impulse trigger tuning and vibration scheduling adapted from Ememas07/liquor (GPL-3.0-or-later).
+//! Xbox impulse trigger tuning and vibration scheduling adapted from Ememas07/tequila (GPL-3.0-or-later).
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};

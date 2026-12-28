@@ -20,7 +20,7 @@ In addition to Tequila's own development (**recompdev**, **Xmarc**), Tequila bui
 
 ## Libraries & Community Contributions
 - **D3D12 Memory Allocator (D3D12MA)** by **AMD** (MIT): GPU memory allocation backend (see `licenses/D3D12MA-LICENSE.txt` and `licenses/D3D12MA-NOTICES.txt`).
-- **Unbounded** (The Unbounded Project Authors), SIL Open Font License 1.1: launcher and in-game overlay display type (see `launcher/src/fonts/` and `crates/larp-gpu/src/overlay/fonts/`).
+- **Unbounded** (The Unbounded Project Authors), SIL Open Font License 1.1: in-game overlay display type (see `crates/larp-gpu/src/overlay/fonts/`).
 - **VI-Ultrawide** by **outcome**: ultrawide aspect-ratio support (see `licenses/VI-Ultrawide-CREDITS.txt`).
 - **VIrage** (`VIrage-bench/VIrage`, GPL-3.0-or-later): headless benchmark harness and flight routes used for Tequila v0.7 performance, streaming, and soak verification.
 - **LarpCity** (`gamingwithhomie69/larpcity`), **deebsy**, **SASKOMANDO** & **wh0am-i**: warm pipeline manifest foundation and mod loader support.

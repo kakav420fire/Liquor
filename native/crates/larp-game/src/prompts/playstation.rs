@@ -14,7 +14,7 @@
 //! silhouettes in the frame's colour with no disc, and the direction pad
 //! four separate arrows, the pressed ones bright and the others dim. The
 //! sticks' directions keep their pictures.
-//! DualSense outlines and lettering adapted from Ememas07/liquor (GPL-3.0-or-later).
+//! DualSense outlines and lettering adapted from Ememas07/tequila (GPL-3.0-or-later).
 
 use std::collections::HashMap;
 use std::f64::consts::{FRAC_1_SQRT_2, TAU};

@@ -790,7 +790,7 @@ const A_MENU: u64 = 3600;
 /// Ray Reconstruction's feature goes when nobody has wanted it for so many pictures.
 const UNWANTED: u32 = 300;
 
-// Ememas07/liquor (GPL-3.0-or-later). Wait for RR's own pressure debounce before reclaiming it.
+// Ememas07/tequila (GPL-3.0-or-later). Wait for RR's own pressure debounce before reclaiming it.
 fn release_rr(unwanted: u32, short: bool, release_on_pressure: bool) -> bool {
     unwanted >= UNWANTED || (unwanted != 0 && short && release_on_pressure)
 }

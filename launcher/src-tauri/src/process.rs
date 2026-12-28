@@ -1862,6 +1862,12 @@ mod tests {
     }
 
     #[test]
+    fn a_theme_of_the_launcher_page_reaches_the_overlay_as_its_colours() {
+        let theme = config::Theme { preset: "vice".into(), colors: [("accent".to_owned(), "#c77dff".to_owned())].into() };
+        assert_eq!(overlay_theme_env(&theme), "vice;accent=#c77dff");
+    }
+
+    #[test]
     fn native_preparation_can_cancel_but_cannot_launch_the_game() {
         let dir = tempfile::tempdir().unwrap();
         let runner = Runner::default();

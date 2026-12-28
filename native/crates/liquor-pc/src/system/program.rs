@@ -344,7 +344,7 @@ unsafe fn read(base: usize) -> Option<Own> {
         })
         .collect();
     let mut sections = sections?;
-    // Ememas07/liquor (GPL-3.0-or-later). A compatibility patch for classic mods may shrink
+    // Ememas07/tequila (GPL-3.0-or-later). A compatibility patch for classic mods may shrink
     // `OptionalHeader.SizeOfImage` back to the original game's size, below `.pcdata`.
     // Cover the actual section table so `read()` still locates `.pcdata` and imports.
     let sections_end = sections

@@ -298,7 +298,7 @@ static PREPARE_PIPELINES: Look = Look {
     play_about: "",
 };
 
-// Native preparation from Ememas07/liquor (GPL-3.0-or-later). Share the preflight,
+// Native preparation from Ememas07/tequila (GPL-3.0-or-later). Share the preflight,
 // adapter identity, build checks and pipeline job with Play, but never start a game.
 #[derive(Clone, Copy)]
 enum Action {

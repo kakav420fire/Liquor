@@ -161,8 +161,9 @@ function Join-RustFlags([string]$Repo, [string[]]$Flags) {
 
 # The same for the C sources (libopus names its file in every check): MSVC takes the checkout off
 # the front of __FILE__. Quoted, and read so by the cc crate with CC_SHELL_ESCAPED_FLAGS, for a
-# path with spaces.
-$plainPaths = @{ CC_SHELL_ESCAPED_FLAGS = '1'; CFLAGS = "'/d1trimfile:$((Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName)\'" }
+# path with spaces. clang-cl, which libopus prefers, ignores that one and has its own.
+$checkout = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName
+$plainPaths = @{ CC_SHELL_ESCAPED_FLAGS = '1'; CFLAGS = "'/d1trimfile:$checkout\' '/clang:-fmacro-prefix-map=$checkout\='" }
 
 $repo = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName
 if (-not $TargetDir) { $TargetDir = Join-Path $repo 'target' }

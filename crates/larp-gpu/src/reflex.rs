@@ -1489,7 +1489,7 @@ fn give_lift() {
 /// the markers only while the mode is on and the backend took it. Off is
 /// off through Streamline too: `reflex = off` must not leave
 /// `slReflexSleep` called before every tick. Adapted from
-/// kakav420fire/liquor v0.3.0 (49973e7, GPL-3.0).
+/// recompdev/tequila v0.3.0 (49973e7, GPL-3.0).
 fn active_after(wanted: u8, given: bool) -> bool {
     given && wanted != Mode::Off as u8
 }

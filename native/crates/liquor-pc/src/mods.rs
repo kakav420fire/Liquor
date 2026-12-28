@@ -29,7 +29,7 @@
 //!
 //! The game's program is there already when a mod loads. If one changes a place in it that we change too, ours finds other bytes there and the game does
 //! not start: then [`blamed`] names the mods.
-//! Classic proxy and VISE compatibility adapted from Ememas07/liquor (GPL-3.0-or-later).
+//! Classic proxy and VISE compatibility adapted from Ememas07/tequila (GPL-3.0-or-later).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -235,7 +235,7 @@ fn patch_pe_header_bytes(head: &mut [u8], original_size_of_image: u32, original_
 /// Patches only the in-memory PE optional header's `SizeOfImage` in `head`
 /// (leaving `AddressOfEntryPoint` untouched) so `.pcdata` stays inside the
 /// advertised image bounds after mod loaders finish scanning.
-/// Ported from Ememas07/liquor PR #66 (`411b8f3`, GPL-3.0-or-later).
+/// Ported from Ememas07/tequila PR #66 (`411b8f3`, GPL-3.0-or-later).
 fn patch_pe_size_of_image_bytes(head: &mut [u8], size_of_image: u32) -> Result<(), String> {
     let e_lfanew = u32::from_le_bytes(head.get(0x3c..0x40).ok_or("header too small")?.try_into().unwrap()) as usize;
     let sig = head.get(e_lfanew..e_lfanew + 4).ok_or("NT header out of bounds")?;

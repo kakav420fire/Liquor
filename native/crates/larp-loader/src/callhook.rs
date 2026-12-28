@@ -18,7 +18,7 @@
 //! the stub calls a second routine with the function's `rax` and a slot to
 //! put the real return address in, and returns there with `rax` and xmm0
 //! as the function left them.
-//! Chaining an existing script update hook adapted from Ememas07/liquor (GPL-3.0-or-later).
+//! Chaining an existing script update hook adapted from Ememas07/tequila (GPL-3.0-or-later).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 

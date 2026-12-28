@@ -282,6 +282,26 @@ impl Default for Theme {
     }
 }
 
+/// How the launcher itself looks and moves (its Launcher page).
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct Interface {
+    /// The opening animation: one of [`INTROS`].
+    pub intro: String,
+    /// The moving liquid behind the pages.
+    pub backdrop: bool,
+    /// Page, button and theme animations.
+    pub motion: bool,
+}
+
+pub const INTROS: [&str; 3] = ["full", "short", "off"];
+
+impl Default for Interface {
+    fn default() -> Self {
+        Self { intro: INTROS[0].into(), backdrop: true, motion: true }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DiscordRpc {
@@ -312,6 +332,7 @@ pub struct Config {
     pub paths: Paths,
     pub launch: LaunchOptions,
     pub theme: Theme,
+    pub interface: Interface,
     pub discord: DiscordRpc,
 }
 
@@ -559,6 +580,9 @@ impl Config {
         if !theme_preset_supported(&self.theme.preset) {
             self.theme.preset = Theme::default().preset;
         }
+        if !INTROS.contains(&self.interface.intro.as_str()) {
+            self.interface.intro = Interface::default().intro;
+        }
         self.theme.colors.retain(|key, value| theme_color_supported(key, value));
         *self != before
     }
@@ -611,6 +635,7 @@ impl Config {
             "DirectStorage cache cap is too large"
         );
         ensure!(theme_preset_supported(&self.theme.preset), "Unknown theme");
+        ensure!(INTROS.contains(&self.interface.intro.as_str()), "Choose an opening animation");
         for (key, value) in &self.theme.colors {
             ensure!(theme_color_supported(key, value), "Invalid theme color {key}");
         }
@@ -694,8 +719,16 @@ fn dstorage_supported(amount: u64) -> bool {
 }
 
 fn theme_preset_supported(value: &str) -> bool {
-    matches!(value, "sunset" | "ember" | "obsidian" | "paper" | "zinc" | "chalk")
+    matches!(value, "sunset" | "ember" | "obsidian" | "paper" | "zinc" | "chalk") || LAUNCHER_THEMES.contains(&value)
 }
+
+/// The themes of `launcher/src/themes.ts` besides Liquor, which is saved as `sunset`. The overlays do not know these
+/// names: they get each theme's colours (`overlay_theme_env`).
+const LAUNCHER_THEMES: &[&str] = &[
+    "vice", "miami", "tequila-sunrise", "aperol", "whiskey", "cherry", "grenadine", "cosmo", "grape", "absinthe", "mojito",
+    "margarita", "curacao", "lagoon", "arctic", "aurora", "galaxy", "ultraviolet", "molten", "champagne",
+    "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white",
+];
 
 fn theme_color_supported(key: &str, value: &str) -> bool {
     let digits = value.strip_prefix('#').unwrap_or("");
@@ -1422,6 +1455,26 @@ mod tests {
             Config::load(dir.path()).unwrap().theme.colors["accent"],
             "#333333"
         );
+    }
+
+    #[test]
+    fn every_theme_of_the_page_can_be_saved() {
+        let page = include_str!("../../src/themes.ts");
+        let mut ids: Vec<&str> = page.split("id: '").skip(1).map(|rest| rest.split('\'').next().unwrap()).collect();
+        assert_eq!(ids.remove(0), "sunset");
+        assert_eq!(ids, LAUNCHER_THEMES);
+        assert!(ids.iter().all(|id| theme_preset_supported(id)));
+    }
+
+    #[test]
+    fn interface_defaults_for_older_files_and_repairs_an_unknown_intro() {
+        let mut config: Config = serde_json::from_str(r#"{}"#).unwrap();
+        assert_eq!(config.interface, Interface { intro: "full".into(), backdrop: true, motion: true });
+        config.interface.intro = "loud".into();
+        assert!(config.validate().is_err());
+        assert!(config.repair_values());
+        config.validate().unwrap();
+        assert_eq!(config.interface.intro, "full");
     }
 
     #[test]

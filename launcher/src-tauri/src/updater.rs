@@ -178,7 +178,7 @@ pub(crate) fn installed_build_id(path: &Path) -> Option<String> {
         return None;
     }
     let mut stamp = None;
-    for (offset, _) in bytes.iter().enumerate().filter(|(_, b)| **b == b'T') {
+    for (offset, _) in bytes.iter().enumerate().filter(|(_, b)| **b == b'L') {
         let Some(id) = bytes[offset..]
             .strip_prefix(b"LIQUOR-BUILD-ID:")
             .and_then(|t| t.get(..28))

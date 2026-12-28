@@ -563,7 +563,7 @@ pub fn import_from_vodka(
     })
 }
 
-// Adapted from Ememas07/liquor b42fc01 and dc78ab6 (GPL-3.0-or-later).
+// Adapted from Ememas07/tequila b42fc01 and dc78ab6 (GPL-3.0-or-later).
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LiquorImportOptions {

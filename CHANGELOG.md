@@ -1,10 +1,13 @@
-# Changelog — Tequila
+# Changelog — Liquor
 
 ## v0.1.0 (2026-12-27) — First Liquor release
 
 - Based on Tequila v0.7.2. The entries below are Tequila's own history.
-- New minimal launcher with Play, Settings and Runtimes pages.
-- F9 and F10 in the game have the launcher's plain look and the Liquor logo.
+- New launcher with Play, Settings, Launcher, Runtimes and Logs pages.
+- F9 and F10 in the game have the launcher's look and the Liquor logo.
+- Ultrawide is back in Settings, with an aspect ratio and the sizes the game can show in it.
+- New Launcher page with 30 colour themes, which the F9 and F10 menus follow, and an opening animation.
+- Settings are sorted into pages, and changed ones are marked.
 
 ## v0.7.2 (2026-12-26) — Trophies, fixes for the native version, mods and Series S
 

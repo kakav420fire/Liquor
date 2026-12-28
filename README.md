@@ -2,6 +2,8 @@
 
 **Join our Fluxer:** https://fluxer.gg/OXYboyfe | **Testers Wanted — Exclusive Perks for Testers!**
 
+**Base created with Liquor, modified engine off [Tequila](https://github.com/recompdev/tequila).** Liquor is a modified version of Tequila v0.7.2 by recompdev and contributors.
+
 **Liquor v0.1.0** is a compatibility layer focused on achieving 1:1 visual parity with console versions while delivering playable frame rates without relying on frame generation.
 
 > **GPU Support: NVIDIA RTX only.** AMD Radeon and Intel Arc GPUs are currently not supported.
@@ -26,8 +28,8 @@
 
 ## Quick Start & Updating
 
-- **Updating:** Open `liquor-launcher.exe` and click the version button in the top-right corner to update automatically. Alternatively, extract `liquor-win64.zip` into a fresh folder. Your saves and `settings.ini` will be preserved.
-- **Fresh Installation:** Download `liquor-win64.zip` from Releases, extract it, launch `liquor-launcher.exe`, select your game directory, and install the official runtimes through the Runtimes tab.
+- **Updating:** The launcher shows in the top-right corner when a new version is out. Download the new `liquor-win64.zip` and extract it into a fresh folder. Your saves and `settings.ini` will be preserved.
+- **Fresh Installation:** Download `liquor-win64.zip` from Releases, extract it, launch `liquor-launcher.exe`, select your game directory, and install the official runtimes on the Runtimes page.
 - **First Launch:** Shaders are compiled during the initial setup. Subsequent launches are significantly faster.
 - **Mods & Advanced Configuration:** See [docs/mods.md](docs/mods.md), [docs/frame-warp.md](docs/frame-warp.md), and [docs/RECOMMENDED_CONFIG.md](docs/RECOMMENDED_CONFIG.md).
 
@@ -37,19 +39,19 @@
 
 Liquor includes an optional native PC renderer that transforms your existing game installation into a standalone Windows application. The classic renderer remains the default, and Liquor automatically falls back to it if the native renderer cannot start.
 
-- **Enable:** Launcher → Play → Experimental: Native PC Renderer. Disabled by default.
+- **Enable:** Disabled by default. The launcher has no switch for it yet: close the launcher and set `engine` under `launch` to `"native"` in `launcher-config.json`.
 - **Initial Setup:** The first launch requires two preparation stages:
   1. **Shader Conversion:** Approximately 10 minutes on a fast processor.
   2. **Pipeline Generation:** A few minutes to 30 minutes, depending on your hardware.
 
-  The Play tab displays preparation progress and estimated time remaining. You can select **Play Now** to launch immediately while the remaining preparation continues after you close the game.
+  The Play page displays preparation progress and estimated time remaining. You can select **Play Now** to launch immediately while the remaining preparation continues after you close the game.
 - **Pause or Cancel:** Preparation can be cancelled at any time. Completed work is preserved, allowing the process to resume later.
 - **After Updates:** Shaders are reconverted only when required by changes in Liquor. Selecting Play Now allows you to use previously generated shaders for that session.
 - **Storage Requirements:** Approximately 7.5 GB of free space is required on the drive containing Liquor during initial setup. Around 1.5 GB remains permanently allocated, with up to an additional 3 GB required for pipeline caching.
 - **File Locations:** All native renderer files are stored in the `native` folder alongside `liquor.exe`. Nothing is written directly into the original game directory.
 - **Important:** `native/render.pack` and `native/liquor.exe` are generated using your own game installation and must not be redistributed.
 - **Unsupported Options:** Kept Mips, Texture Streaming Policy, LOD Fade Variants, Rain Streak Barrier Fix, Shader Preparation, and Lazy Pipeline Compilation are exclusive to the classic renderer.
-- **Troubleshooting:** If the native renderer fails to start, check the launcher's Console tab. Additional diagnostics are available in `liquor-native.log` through Open Logs Folder.
+- **Troubleshooting:** If the native renderer fails to start, check the launcher's Logs page. Additional diagnostics are in `liquor-native.log`.
 
 The native renderer incorporates contributions from Hustler, Darner, and LarpSandwich Native. See [ATTRIBUTION.md](ATTRIBUTION.md) for details.
 
@@ -68,7 +70,7 @@ The native renderer incorporates contributions from Hustler, Darner, and LarpSan
 ### Build Commands
 
 ```powershell
-$env:LIQUOR_BUILD_ID = "0.7.2"
+$env:LIQUOR_BUILD_ID = "0.1.0"
 $env:RUSTFLAGS = "-C target-cpu=x86-64-v3 -C lto=fat -C codegen-units=1"
 cargo build --release --locked -p larp --bin liquor
 ```

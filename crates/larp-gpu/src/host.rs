@@ -2259,7 +2259,7 @@ pub fn on_frame_thread(start: fn()) {
 static ON_BACKGROUND_THREAD: OnceLock<fn(bool)> = OnceLock::new();
 static FRAME_THREADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-// Scheduling and hitch counters adapted from kakav420fire/liquor v0.1.0
+// Scheduling and hitch counters adapted from recompdev/tequila v0.1.0
 // (GPL-3.0). Keep the callbacks here so the GPU crate stays independent of HLE.
 /// Sets what background worker threads call to bind (`true`) or unbind (`false`)
 /// onto non-frame cores (E-cores on Intel hybrid CPUs).

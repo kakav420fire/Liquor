@@ -544,7 +544,7 @@ async fn import_saves(state: State<'_, Launcher>, source: PathBuf, data_dir: Pat
     .await
 }
 
-// Previous-install imports from Ememas07/liquor b42fc01 and dc78ab6 (GPL-3.0-or-later).
+// Previous-install imports from Ememas07/tequila b42fc01 and dc78ab6 (GPL-3.0-or-later).
 fn launcher_folder() -> Option<PathBuf> {
     std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_owned))
 }

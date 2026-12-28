@@ -97,10 +97,18 @@ export interface DiscordRpcStatus {
   regionsFile: string
 }
 
+/** How the launcher itself looks and moves. */
+export interface Interface {
+  intro: 'full' | 'short' | 'off'
+  backdrop: boolean
+  motion: boolean
+}
+
 export interface Config {
   paths: Paths
   launch: LaunchOptions
   theme: Theme
+  interface: Interface
   discord?: DiscordRpcConfig
 }
 
@@ -339,7 +347,7 @@ export interface VodkaImportReport {
   config: Config
 }
 
-// Adapted from Ememas07/liquor b42fc01 and dc78ab6 (GPL-3.0-or-later).
+// Adapted from Ememas07/tequila b42fc01 and dc78ab6 (GPL-3.0-or-later).
 export interface LiquorImportOptions {
   saves: boolean
   mods: boolean

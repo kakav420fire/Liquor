@@ -178,7 +178,7 @@ fn asks_windows(build: Option<u32>, wine: bool, switch: Option<&str>) -> bool {
 }
 
 /// Asks a Windows before 11 24H2 for memory of the card that the processor writes. Before the first device of a process: it takes those made earlier
-/// away. NVIDIA's driver answers -104 on Windows 10 even with Resizable BAR on, so there this is the only way. (From Darner and Ememas07/liquor,
+/// away. NVIDIA's driver answers -104 on Windows 10 even with Resizable BAR on, so there this is the only way. (From Darner and Ememas07/tequila,
 /// GPL-3.0-or-later.)
 pub(crate) fn ask_windows() {
     let build = windows_build();
@@ -335,7 +335,7 @@ impl Upload {
     }
 }
 
-// L0 fallback from Ememas07/liquor (GPL-3.0-or-later). Both adapter probes use this policy. Players who got it unasked had 7 to 15 frames a second,
+// L0 fallback from Ememas07/tequila (GPL-3.0-or-later). Both adapter probes use this policy. Players who got it unasked had 7 to 15 frames a second,
 // far less than in Classic, so it has to be asked for.
 fn shared_fallback_allowed(value: Option<&str>) -> bool {
     value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))

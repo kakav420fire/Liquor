@@ -21,7 +21,7 @@
 //! * `LARP_SL_BUFFERS`: how many those are, 2 (without it) to 8.
 //! * `LARP_SL_REFLEX_MARKERS_OPT=1`: the driver goes by the markers too while nothing is generated.
 //! * `LARP_FG_ONLY_GENERATED=1`: the engine's own pictures are not shown, to look at the others.
-//! Dynamic Streamline lookup (LARP_PC_STREAMLINE_IAT=0 for direct lookup) adapted from Ememas07/liquor (GPL-3.0-or-later).
+//! Dynamic Streamline lookup (LARP_PC_STREAMLINE_IAT=0 for direct lookup) adapted from Ememas07/tequila (GPL-3.0-or-later).
 use std::ffi::{CStr, OsStr, c_char, c_void};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -701,7 +701,7 @@ fn main_exe_get_proc_address() -> Option<GetProcAddressFn> {
 }
 
 /// How the driver's own libraries (NGX, NVAPI) are looked through: past the unlocker's hook if a player has one, which is in the main program's import
-/// slot, and directly otherwise. Without it an unlocker does not see the models that are asked for. (From Ememas07/liquor #74, GPL-3.0-or-later.)
+/// slot, and directly otherwise. Without it an unlocker does not see the models that are asked for. (From Ememas07/tequila #74, GPL-3.0-or-later.)
 pub(super) fn lookup() -> GetProcAddressFn {
     use windows_sys::Win32::System::LibraryLoader::GetProcAddress;
     let hooked = (super::unlock::loaded() && says("LARP_PC_STREAMLINE_IAT")).then(main_exe_get_proc_address).flatten();
@@ -741,7 +741,7 @@ fn load(device: &ID3D12Device) -> Result<Api, String> {
         // SAFETY: a library that stays, a text with an end.
         unsafe { get_proc_address(module, name.as_ptr().cast()) }.map(|f| f as *mut c_void).ok_or_else(|| format!("{LIBRARY} has no {}", name.to_string_lossy()))
     };
-    // Resolve all interposer exports before `slInit` (matching Classic, Ememas07/liquor PR #74
+    // Resolve all interposer exports before `slInit` (matching Classic, Ememas07/tequila PR #74
     // `411b8f3`, GPL-3.0-or-later) so hooks like MFG Unlocker's `GetProcAddress` install
     // `slGetFeatureFunction` and `slSetTagForFrame` dynamic gateways prior to initialization.
     // SAFETY: the exports by their header, `sl_core_api.h`.

@@ -138,7 +138,7 @@ float2 shadow_rays_uv_mix(float2 a, float2 b, float2 c, float3 weights)
     return uv;
 }
 
-// Vector loads and cached view shifts by ZerefDragnee1l (larpcity/larp #3765), via kakav420fire/liquor
+// Vector loads and cached view shifts by ZerefDragnee1l (larpcity/larp #3765), via recompdev/tequila
 // 94e3ef88. The four adaptive or reduced-rate callers also use Hoernchen's pre-branch ballots
 // (larpcity/larp #3958) so DXC cannot split the allocation mask across the two branch arms.
 // Every load through a heap view adds the view's shift with shadow_rays_shift_off, as the translation does.

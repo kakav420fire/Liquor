@@ -1526,7 +1526,7 @@ impl Space {
         let mut whole: Option<ID3D12Resource> = None;
         // SAFETY: plain creations; the whole heap as one buffer gives the processor's address of it, mapped for good.
         unsafe {
-            // Ememas07/liquor (GPL-3.0-or-later). Never pin an L0 fallback as local VRAM.
+            // Ememas07/tequila (GPL-3.0-or-later). Never pin an L0 fallback as local VRAM.
             let (heap, local) = if properties.Type == D3D12_HEAP_TYPE_GPU_UPLOAD {
                 cvv::heap_with_location(&self.device, &desc)?
             } else {

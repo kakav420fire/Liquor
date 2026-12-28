@@ -71,7 +71,7 @@ const GAMES_OWN: &[&str] = &[
     "AircraftPitchForward",
     "AircraftPitchBack",
     "AircraftGear",
-    // Newer VODKA profiles copied by Import from VODKA (kakav420fire/liquor PR #70).
+    // Newer VODKA profiles copied by Import from VODKA (recompdev/tequila PR #70).
     "GasRiseMs",
     "GasFallMs",
     "AircraftTenkeyless",
@@ -305,7 +305,7 @@ fn canonical_action(name: &str) -> Option<&'static str> {
         .find(|candidate| candidate.eq_ignore_ascii_case(name))
 }
 
-// Third-party bindings support adapted from Ememas07/liquor (GPL-3.0-or-later).
+// Third-party bindings support adapted from Ememas07/tequila (GPL-3.0-or-later).
 // Keep strict validation for launcher edits. The compatibility switch only affects file reads.
 fn parse_file(text: &str, compat: bool) -> Result<Bindings> {
     let defaults = Bindings::default();
