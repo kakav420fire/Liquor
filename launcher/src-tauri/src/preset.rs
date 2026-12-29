@@ -19,8 +19,8 @@ const PRESETS: [(&str, &str); 3] = [
     ("pc-series-s", "series-s"),
     ("console", "series-x"),
 ];
-/// What the 1:1 console preset adds to Series X. The detail distance eases down to 1 only while frames miss the cap.
-const CONSOLE_DETAIL: [(&str, &str); 2] = [("lod_scale", "1.5"), ("lod_floor", "1")];
+/// What the 1:1 console preset adds to Series X. The detail distance eases down to 1.25 only while frames miss the cap.
+const CONSOLE_DETAIL: [(&str, &str); 2] = [("lod_scale", "1.5"), ("lod_floor", "1.25")];
 
 #[derive(Serialize, Deserialize)]
 struct Saved {
@@ -91,7 +91,7 @@ mod tests {
         let applied = apply(base, config.clone(), "console").unwrap();
         assert_eq!(chosen(base).as_deref(), Some("console"));
         assert_eq!(applied["lod_scale"], "1.5");
-        assert_eq!(applied["lod_floor"], "1");
+        assert_eq!(applied["lod_floor"], "1.25");
         assert_eq!((applied["hdr"].as_str(), applied["frame_rate"].as_str()), ("on", "60"));
         assert!(!applied.contains_key("draw_scale") && !applied.contains_key("bvh_quality"));
         let text = fs::read_to_string(&ini).unwrap();

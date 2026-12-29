@@ -5,6 +5,7 @@
 - A new Liquor folder asks for its runtimes first: **Install runtimes** takes the place of Play until Direct3D 12, SDL3 and NVIDIA DLSS are there. Before, Play ended in exit code 1.
 - The Runtimes page marks the ones that are required.
 - New **Speed** options in Settings, Upscaling: the DLSS model (M or K) and async compute.
+- The 1:1 console preset lets object detail distance ease down to 1.25 instead of 1. It is still 1.5 otherwise. Anyone already on it gets this with **Reset to preset** in Settings.
 - Known issue: with a frame rate cap above 30, **Object detail under load** aims for that cap and can hold object detail at its lowest. Set it to off to keep the full distance.
 
 ## v0.1.1 (2026-12-28) — Presets and object detail

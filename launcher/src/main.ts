@@ -237,7 +237,7 @@ function presetPage(): string {
         <div class="config"><div><b>Series S config</b>${mark('pc-series-s')}<p>Balanced upscaling. Lighter on the card.</p></div>${pick('pc-series-s', 'Use Series S')}</div>
       </section>
       <section class="card preset">${icon('Console')}
-        <h2>1:1 console${mark('console')}</h2><p>Series X config with object detail distance at 1.5. In heavy scenes it eases down to 1 to help your frame rate.</p>
+        <h2>1:1 console${mark('console')}</h2><p>Series X config with object detail distance at 1.5. In heavy scenes it eases down to 1.25 to help your frame rate.</p>
         <div class="config"><div><b class="needs">Requires a 12 GB VRAM card and good specs</b>${
           card ? `<p class="${small ? 'short' : ''}">Your card: ${esc(card)}</p>` : ''}</div>${pick('console', 'Use 1:1 console')}</div>
       </section>
