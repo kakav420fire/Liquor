@@ -35,6 +35,7 @@ let message = ''
 let game: SetupCheck | null = null
 let filter = ''
 let busy = false
+let installing = ''
 let saving: Promise<unknown> = Promise.resolve()
 let unsaved = 0
 
@@ -84,25 +85,35 @@ function pictureSummary() {
   return `${pretty(s.automatic!)}, the game’s own`
 }
 
+/** What Play asks for first. The engine does not start without the first; the others give controllers and DLSS. */
+const REQUIRED: Record<string, string> = { agility: 'Direct3D 12', sdl: 'SDL3', dlss: 'NVIDIA DLSS' }
+/** The required runtimes whose files are not in the engine's folder. None until the folder was looked at. */
+const lacks = () => (config.paths.larpExe ? packages.filter(p => REQUIRED[p.id] && p.missing.some(name => name.endsWith('.dll'))) : [])
+const names = (list: Package[]) => new Intl.ListFormat('en').format(list.map(p => REQUIRED[p.id]))
+
 /** Brings the Play page up to date without drawing it again: preparing shaders reports many times a second. */
 function updatePlay() {
   $('.rail')?.classList.toggle('working', !!running)
   if (page !== 'Play' || !$('#headline')) return
+  const missing = lacks()
+  const lacking = !running && missing.length > 0
   const ready = !!config.paths.gameDir && game?.status !== 'bad'
-  $('#headline')!.textContent = running === 'play' ? 'Playing' : running ? 'Preparing shaders' : ready ? 'Ready to play' : 'Choose your game folder'
-  $('#status')!.textContent = status
+  $('#headline')!.textContent = running === 'play' ? 'Playing' : running ? 'Preparing shaders' : lacking ? 'Install the runtimes first' : ready ? 'Ready to play' : 'Choose your game folder'
+  $('#status')!.textContent = !lacking ? status : busy ? installing : `Play needs ${names(missing)}. You only do this once for each new Liquor folder.`
   $('#game-note')!.textContent = game?.detail ?? ''
   const bar = $('#progress-bar')!
   bar.hidden = !running || running === 'play'
   bar.classList.toggle('unknown', share === null)
   bar.querySelector('i')!.style.width = `${(share ?? 0) * 100}%`
   if (bottle) bottle.goal = running && running !== 'play' ? 0.06 + 0.9 * (share ?? 0) : running ? 0.94 : ready ? 0.62 : 0.2
-  const state = running ?? 'idle'
+  const state = running ?? (lacking ? `lacking ${busy}` : 'idle')
   const actions = $('#play-actions')!
   if (actions.dataset.state === state) return
   actions.dataset.state = state
   actions.innerHTML = running
     ? '<button class="big" data-act="stop">Stop</button>'
+    : lacking ? `<button class="big primary" data-act="essential" ${busy ? 'disabled' : ''}>${busy ? 'Installing…' : 'Install runtimes'}</button>
+       <button class="big quiet" data-page="Runtimes">See all</button>`
     : `<button class="big primary" data-act="play">Play</button>
        <button class="big" data-act="both">Prepare shaders and play</button>
        <button class="big quiet" data-act="shaders">Prepare shaders</button>`
@@ -158,8 +169,23 @@ function displayRows(): string {
       screen ? ` Your screen is ${screen[0]} × ${screen[1]}.` : ''}${differs ? ' Full screen adds black bars around this shape.' : ''} Starts with the next Play.</p></div>${list}</div>`
 }
 
+/** Five recording threads are the most that leave the title room for its async compute queue. */
+const recording = () => {
+  const { subrenderWorkers: threads, asyncCompute, cpuProfile } = config.launch
+  if (cpuProfile !== 'custom') return `${cpuProfile} profile`
+  return threads === 5 && asyncCompute ? 'card' : threads === 0 && asyncCompute ? 'auto' : `${threads || 'auto'} threads`
+}
+
+function speedRows(): string {
+  return `<div class="row"><div><b>DLSS model</b><p>M has the newer look. K takes less of the graphics card’s time, most of all at 4K in Quality. RTX 20 and 30 cards start with K. Starts with the next Play.</p></div>
+      ${choice('data-launch="model"', [['default', 'Default'], ['M', 'M'], ['K', 'K']], config.launch.dlssPreset, 'DLSS model')}</div>
+    <div class="row"><div><b>Engine threads</b><p>Async compute runs 5 threads and can help when the graphics card is the limit. It costs frames when the processor is. The picture stays the same. Starts with the next Play.</p></div>
+      ${choice('data-launch="threads"', [['auto', 'Automatic'], ['card', 'Async compute']], recording(), 'Engine threads')}</div>`
+}
+
 const byKey = (key: string) => definitions.find(d => d.key === key)!
 const DISPLAY_WORDS = 'ultrawide aspect ratio resolution 21:9 32:9 16:9 16:10 4:3 3:2'
+const SPEED_WORDS = 'speed dlss model preset engine threads async compute'
 
 /** The chosen group, or what matches the search in all of them. */
 function settingsList(): string {
@@ -168,10 +194,11 @@ function settingsList(): string {
   const card = (title: string, rows: string) => `<h2>${esc(title)}</h2><section class="card">${rows}</section>`
   const shown = (q ? groups : groups.filter(g => g.id === group)).map(g => {
     const picture = g.id === 'display' && (!q || DISPLAY_WORDS.includes(q)) ? card('Picture', displayRows()) : ''
+    const speed = g.id === 'upscaling' && (!q || SPEED_WORDS.includes(q)) ? card('Speed', speedRows()) : ''
     return picture + g.sections.map(s => {
       const keys = q ? s.keys.filter(matches) : s.keys
       return keys.length ? card(q ? `${g.title}: ${s.title}` : s.title, keys.map(k => setting(byKey(k))).join('')) : ''
-    }).join('')
+    }).join('') + speed
   }).join('')
   const note = !q && groups.find(g => g.id === group)?.note
   return (note ? `<p class="note">${esc(note)}</p>` : '') + (shown || '<p class="note">No setting matches that search.</p>')
@@ -272,7 +299,7 @@ function runtimes(): string {
     <div class="title"><h2>Runtime files</h2><button class="primary" data-act="install" ${busy ? 'disabled' : ''}>Install all</button></div>
     <p id="progress" role="status"></p>
     <section class="card">${packages.map(p => `<div class="row">
-      <div><b>${esc(p.title)}</b> <span class="badge ${p.status === 'Missing' ? 'bad' : 'good'}">${esc(p.status)}</span><p>${esc(p.detail)}</p></div>
+      <div><b>${esc(p.title)}</b> <span class="badge ${p.status === 'Missing' ? 'bad' : 'good'}">${esc(p.status)}</span>${REQUIRED[p.id] ? '<span class="badge">Required</span>' : ''}<p>${esc(p.detail)}</p></div>
       <div class="actions">
         <button data-act="install" data-id="${esc(p.id)}" ${busy ? 'disabled' : ''}>Install</button>
         <button data-act="import" data-id="${esc(p.id)}" ${busy ? 'disabled' : ''}>Import files</button>
@@ -462,6 +489,18 @@ function changeDisplay(what: string, value: string) {
   if (what === 'ultrawide') slide('[data-display=ultrawide]')
 }
 
+function changeLaunch(what: string, value: string) {
+  const { launch } = config
+  if (what === 'model') launch.dlssPreset = value
+  if (what === 'threads' && (value === 'auto' || value === 'card')) {
+    launch.cpuProfile = 'custom'
+    launch.subrenderWorkers = value === 'card' ? 5 : 0
+    launch.asyncCompute = true
+  }
+  saveConfig()
+  updateSettings()
+}
+
 function changeInterface(what: string, value: string | undefined) {
   if (what === 'intro') config.interface.intro = value as Interface['intro']
   if (what === 'backdrop' || what === 'motion') config.interface[what] = !config.interface[what]
@@ -475,6 +514,7 @@ function changeInterface(what: string, value: string | undefined) {
 async function loadRuntimes() {
   packages = await invoke<Package[]>('runtime_status', { larpExe: config.paths.larpExe })
   if (page === 'Runtimes') render()
+  updatePlay()
 }
 
 async function checkGame() {
@@ -486,6 +526,12 @@ async function checkGame() {
 async function run(kind: 'shaders' | 'play') {
   await saving
   say('')
+  await loadRuntimes().catch(() => {})
+  if (lacks().length) {
+    playAfter = false
+    page = 'Play'
+    return render()
+  }
   running = kind
   share = null
   status = 'Starting…'
@@ -513,6 +559,23 @@ async function choose(key: 'gameDir' | 'larpExe') {
   await saving
   render()
   await (key === 'gameDir' ? checkGame() : loadRuntimes())
+}
+
+/** From the Play page: what the engine's folder lacks of the essential runtimes. */
+async function installEssential() {
+  if (busy) return
+  busy = true
+  installing = 'Starting the download…'
+  say('')
+  updatePlay()
+  try {
+    for (const { id } of lacks()) packages = await invoke<Package[]>('install_runtimes', { larpExe: config.paths.larpExe, id })
+    say('The required runtimes are installed. The Runtimes page has the optional ones.')
+  } finally {
+    busy = false
+    if (page === 'Runtimes') render()
+    updatePlay()
+  }
 }
 
 async function runtime(act: 'install' | 'import', id: string | null) {
@@ -569,7 +632,7 @@ function go(next: Page) {
 app.addEventListener('click', event => {
   const el = (event.target as HTMLElement).closest('button')
   if (!el) return
-  const { page: next, win, act, id, key, value, group: tab, display, interface: part, theme, preset: chosen } = el.dataset
+  const { page: next, win, act, id, key, value, group: tab, display, launch, interface: part, theme, preset: chosen } = el.dataset
   if (win) void getCurrentWindow()[win as 'minimize' | 'toggleMaximize' | 'close']()
   if (next) go(next as Page)
   if (tab) {
@@ -581,6 +644,7 @@ app.addEventListener('click', event => {
   }
   if (key && value !== undefined) change(key, value)
   if (display) changeDisplay(display, value ?? '')
+  if (launch && value !== undefined) changeLaunch(launch, value)
   if (part) changeInterface(part, value)
   if (theme) changeTheme(THEMES.find(t => t.id === theme)!, event.clientX || innerWidth / 2, event.clientY || innerHeight / 2)
   if (act === 'display') { group = 'display'; filter = ''; go('Settings') }
@@ -603,6 +667,7 @@ app.addEventListener('click', event => {
   if (act === 'logs') invoke('open_logs').catch(fail)
   if (act === 'game') choose('gameDir').catch(fail)
   if (act === 'exe') choose('larpExe').catch(fail)
+  if (act === 'essential') installEssential().catch(fail)
   if (act === 'install' || act === 'import') runtime(act, id ?? null).catch(fail)
 })
 
@@ -615,6 +680,7 @@ app.addEventListener('change', event => {
   const el = event.target as HTMLInputElement | HTMLSelectElement
   if (el.dataset.key) change(el.dataset.key, el.value)
   if (el.dataset.display) changeDisplay(el.dataset.display, el.value)
+  if (el.dataset.launch) changeLaunch(el.dataset.launch, el.value)
 })
 
 // ---- Starting
@@ -623,6 +689,8 @@ async function start() {
   void listen<RuntimeProgress>('runtime-progress', ({ payload }) => {
     const line = $('#progress')
     if (line) line.textContent = payload.message
+    installing = payload.message
+    updatePlay()
   })
   void listen<LogLine[]>('process-log', ({ payload }) => addLog(payload))
   void listen<ProcessStatus>('process-status', ({ payload }) => {
@@ -647,6 +715,7 @@ async function start() {
   const ready = Promise.all([
     invoke<Values>('load_settings', { dataDir: config.paths.dataDir }).then(saved => { values = saved }),
     checkGame(),
+    loadRuntimes().catch(() => {}),
     // Takes a moment on a laptop that has to wake its second graphics card
     Promise.race([
       invoke<Hardware>('hardware_info').then(hw => {
